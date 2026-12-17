@@ -20,7 +20,8 @@ Tailwind CSS + Alpine.js. Для карты нужен интернет.
 2. Выполните: python app.py
 3. Откройте: http://127.0.0.1:5000
 
-База данных Flask-SQLAlchemy создаётся в webapp/instance/data.db.
+База данных Flask-SQLAlchemy создаётся в instance/data.db.
+Библиотеки Tailwind CSS, Alpine.js и Leaflet лежат локально в webapp/static/vendor/ — интернет нужен только для тайлов карты OpenStreetMap.
 Координаты и расстояния в seed.py учебные — перед конкурсом заменить проверенными.
 
 Для конкурса «Код будущего»:

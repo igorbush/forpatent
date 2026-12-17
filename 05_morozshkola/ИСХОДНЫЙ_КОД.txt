@@ -1,0 +1,519 @@
+Исходный текст программы «МорозШкола»
+Номинация «Код будущего». Распечатка исходного текста для депонируемых материалов (Приложение №3 к Положению, до 70 страниц).
+Библиотеки в папке static/vendor в распечатку не входят: это сторонние библиотеки Tailwind CSS, Alpine.js, их копии приложены в архиве программы.
+
+======================================================================
+ФАЙЛ: app.py
+======================================================================
+import os
+
+from webapp import create_app
+
+app = create_app()
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", "5000"))
+    app.run(port=port, debug=True)
+
+
+======================================================================
+ФАЙЛ: webapp\__init__.py
+======================================================================
+import os
+
+from flask import Flask
+from .extensions import db
+from .seed import seed_data
+
+
+def create_app():
+    app = Flask(__name__)
+    app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "school-secret-key")
+    app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///data.db"
+    app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+
+    db.init_app(app)
+
+    from .auth import auth_bp
+    from .weather import main_bp
+
+    app.register_blueprint(auth_bp)
+    app.register_blueprint(main_bp)
+
+    with app.app_context():
+        db.create_all()
+        seed_data()
+
+    return app
+
+
+======================================================================
+ФАЙЛ: webapp\auth.py
+======================================================================
+from flask import Blueprint, redirect, render_template, request, session, url_for
+from .extensions import db
+from .models import User
+
+auth_bp = Blueprint("auth", __name__)
+
+
+def current_user():
+    user_id = session.get("user_id")
+    if not user_id:
+        return None
+    return db.session.get(User, user_id)
+
+
+def require_login():
+    if "user_id" not in session:
+        return redirect(url_for("auth.login"))
+    return None
+
+
+@auth_bp.route("/register", methods=["GET", "POST"])
+def register():
+    error = ""
+    if request.method == "POST":
+        username = request.form.get("username", "").strip()
+        password = request.form.get("password", "")
+        if len(username) < 3:
+            error = "Логин должен быть не короче 3 символов."
+        elif len(password) < 4:
+            error = "Пароль должен быть не короче 4 символов."
+        else:
+            exists = User.query.filter_by(username=username).first()
+            if exists:
+                error = "Такой логин уже занят."
+            else:
+                user = User(username=username)
+                user.set_password(password)
+                db.session.add(user)
+                db.session.commit()
+                session["user_id"] = user.id
+                session["username"] = user.username
+                return redirect(url_for("main.index"))
+    return render_template("auth.html", mode="register", error=error, user=None)
+
+
+@auth_bp.route("/login", methods=["GET", "POST"])
+def login():
+    error = ""
+    if request.method == "POST":
+        username = request.form.get("username", "").strip()
+        password = request.form.get("password", "")
+        user = User.query.filter_by(username=username).first()
+        if user is None or not user.check_password(password):
+            error = "Неверный логин или пароль."
+        else:
+            session["user_id"] = user.id
+            session["username"] = user.username
+            return redirect(url_for("main.index"))
+    return render_template("auth.html", mode="login", error=error, user=None)
+
+
+@auth_bp.route("/logout")
+def logout():
+    session.clear()
+    return redirect(url_for("main.index"))
+
+
+======================================================================
+ФАЙЛ: webapp\extensions.py
+======================================================================
+from flask_sqlalchemy import SQLAlchemy
+
+db = SQLAlchemy()
+
+
+======================================================================
+ФАЙЛ: webapp\models.py
+======================================================================
+from werkzeug.security import check_password_hash, generate_password_hash
+from .extensions import db
+
+
+class User(db.Model):
+    __tablename__ = "users"
+
+    id = db.Column(db.Integer, primary_key=True)
+    username = db.Column(db.String(80), unique=True, nullable=False)
+    password_hash = db.Column(db.String(255), nullable=False)
+
+    def set_password(self, password):
+        self.password_hash = generate_password_hash(password)
+
+    def check_password(self, password):
+        return check_password_hash(self.password_hash, password)
+
+
+class Check(db.Model):
+    __tablename__ = "checks"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"))
+    city = db.Column(db.String(120), nullable=False)
+    temp = db.Column(db.Integer, nullable=False)
+    wind = db.Column(db.Integer, nullable=False)
+    feels = db.Column(db.Integer, nullable=False)
+    age_group = db.Column(db.String(40), nullable=False)
+    advice = db.Column(db.String(255), nullable=False)
+    created = db.Column(db.DateTime, server_default=db.func.now())
+
+
+======================================================================
+ФАЙЛ: webapp\seed.py
+======================================================================
+from .extensions import db
+from .models import Check, User
+
+
+def seed_data():
+    demo = User.query.filter_by(username="demo").first()
+    if demo is None:
+        demo = User(username="demo")
+        demo.set_password("demo1234")
+        db.session.add(demo)
+        db.session.commit()
+
+    if Check.query.count() == 0:
+        rows = [
+            Check(user_id=demo.id, city="Сыктывкар", temp=-30, wind=10, feels=-33, age_group="средняя", advice="Обычная учёба, тёплая одежда"),
+            Check(user_id=demo.id, city="Воркута", temp=-38, wind=15, feels=-42, age_group="средняя", advice="Остаться дома"),
+            Check(user_id=demo.id, city="Ухта", temp=-25, wind=5, feels=-26, age_group="старшая", advice="Обычная учёба, тёплая одежда"),
+        ]
+        db.session.add_all(rows)
+        db.session.commit()
+
+
+======================================================================
+ФАЙЛ: webapp\weather.py
+======================================================================
+from flask import Blueprint, redirect, render_template, request, url_for
+from .auth import current_user, require_login
+from .extensions import db
+from .models import Check
+
+main_bp = Blueprint("main", __name__)
+
+
+def make_advice(feels, age_group):
+    if age_group == "младшая":
+        if feels <= -30:
+            return "Остаться дома"
+        if feels <= -25:
+            return "Очень холодно, идти с осторожностью"
+    if age_group == "средняя":
+        if feels <= -40:
+            return "Остаться дома"
+        if feels <= -35:
+            return "Очень опасно, идти с осторожностью"
+    if feels <= -40:
+        return "Остаться дома"
+    if feels <= -35:
+        return "Очень опасно, идти с осторожностью"
+    if feels <= -25:
+        return "Обычная учёба, тёплая одежда"
+    return "Обычная учёба"
+
+
+def own_history(user):
+    if user is None:
+        return []
+    return Check.query.filter_by(user_id=user.id).order_by(Check.id.desc()).limit(30).all()
+
+
+def stats_for(history):
+    dangerous = 0
+    min_feels = 0
+    if history:
+        min_feels = history[0].feels
+    for row in history:
+        if row.feels < min_feels:
+            min_feels = row.feels
+        if row.advice == "Остаться дома":
+            dangerous = dangerous + 1
+    return dangerous, min_feels
+
+
+@main_bp.route("/")
+def index():
+    user = current_user()
+    history = own_history(user)
+    dangerous, min_feels = stats_for(history)
+    return render_template(
+        "index.html",
+        history=history,
+        result=None,
+        dangerous=dangerous,
+        min_feels=min_feels,
+        user=user,
+    )
+
+
+@main_bp.route("/calculate", methods=["POST"])
+def calculate():
+    user = current_user()
+    city = request.form.get("city", "").strip()
+    age_group = request.form.get("age_group", "средняя")
+    try:
+        temp = int(request.form.get("temp", "0"))
+        wind = int(request.form.get("wind", "0"))
+    except ValueError:
+        return redirect(url_for("main.index"))
+    if wind < 0:
+        wind = 0
+    feels = round(temp - wind * 0.3)
+    advice = make_advice(feels, age_group)
+
+    if user:
+        db.session.add(
+            Check(
+                user_id=user.id,
+                city=city,
+                temp=temp,
+                wind=wind,
+                feels=feels,
+                age_group=age_group,
+                advice=advice,
+            )
+        )
+        db.session.commit()
+
+    history = own_history(user)
+    dangerous, min_feels = stats_for(history)
+    result = {
+        "city": city,
+        "temp": temp,
+        "wind": wind,
+        "feels": feels,
+        "age_group": age_group,
+        "advice": advice,
+        "saved": user is not None,
+    }
+    return render_template(
+        "index.html",
+        history=history,
+        result=result,
+        dangerous=dangerous,
+        min_feels=min_feels,
+        user=user,
+    )
+
+
+@main_bp.route("/delete/<int:check_id>", methods=["POST"])
+def delete_check(check_id):
+    denied = require_login()
+    if denied:
+        return denied
+    user = current_user()
+    record = Check.query.filter_by(id=check_id, user_id=user.id).first()
+    if record:
+        db.session.delete(record)
+        db.session.commit()
+    return redirect(url_for("main.index"))
+
+
+======================================================================
+ФАЙЛ: webapp\templates\auth.html
+======================================================================
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>{% if mode == "register" %}Регистрация{% else %}Вход{% endif %} — МорозШкола</title>
+<script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
+<script defer src="{{ url_for('static', filename='vendor/alpine.js') }}"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="min-h-screen bg-gradient-to-b from-sky-400 via-cyan-300 to-blue-800 text-white">
+<header class="px-4 py-3 flex justify-between max-w-6xl mx-auto">
+<a href="/" class="text-2xl font-black drop-shadow">МорозШкола</a>
+<span class="text-white/80 text-sm mt-1">погодный вход</span>
+</header>
+<main class="max-w-md mx-auto p-4 mt-8">
+<div class="bg-white/20 backdrop-blur border border-white/50 rounded-3xl shadow-2xl p-6">
+<div class="text-6xl text-center mb-2">−30°</div>
+<h1 class="text-2xl font-black text-center mb-4">{% if mode == "register" %}Регистрация{% else %}Вход{% endif %}</h1>
+{% if error %}<div class="bg-red-500/90 rounded p-3 mb-4 font-bold">{{ error }}</div>{% endif %}
+<form method="post" class="space-y-4">
+<label class="block font-bold">Логин<input name="username" class="field mt-1" required></label>
+<label class="block font-bold">Пароль<input name="password" type="password" class="field mt-1" required></label>
+<button class="w-full bg-white text-sky-900 font-black py-2.5 rounded-xl hover:bg-sky-100">{% if mode == "register" %}Создать аккаунт{% else %}Войти{% endif %}</button>
+</form>
+{% if mode == "register" %}
+<p class="mt-4 text-center">Уже есть аккаунт? <a class="underline font-bold" href="/login">Войти</a></p>
+{% else %}
+<p class="mt-4 text-center">Нет аккаунта? <a class="underline font-bold" href="/register">Регистрация</a></p>
+<p class="text-white/70 text-sm mt-2 text-center">Демо: demo / demo1234</p>
+{% endif %}
+</div>
+</main>
+</body>
+</html>
+
+
+======================================================================
+ФАЙЛ: webapp\templates\index.html
+======================================================================
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>МорозШкола — погодный прогноз</title>
+<script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
+<script defer src="{{ url_for('static', filename='vendor/alpine.js') }}"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="min-h-screen bg-gradient-to-b from-sky-400 via-cyan-300 to-blue-900 text-white">
+<header class="sticky top-0 z-40 bg-sky-900/40 backdrop-blur border-b border-white/30" x-data="{open:false}">
+<div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
+<a href="/" class="text-2xl font-black drop-shadow">МорозШкола</a>
+<div class="hidden md:flex items-center gap-3">
+{% if user %}
+<span class="bg-white text-sky-900 px-3 py-1 rounded-full font-bold text-sm">{{ user.username }}</span>
+<a href="/logout" class="underline">Выйти</a>
+{% else %}
+<a href="/login" class="underline">Вход</a>
+<a href="/register" class="bg-white text-sky-900 px-4 py-1.5 rounded-full font-bold">Регистрация</a>
+{% endif %}
+</div>
+<button class="md:hidden underline" @click="open = !open">Меню</button>
+</div>
+<div x-show="open" class="md:hidden px-4 pb-3 space-y-2">
+{% if user %}<p>{{ user.username }}</p><a class="block underline" href="/logout">Выйти</a>
+{% else %}<a class="block underline" href="/login">Вход</a><a class="block underline" href="/register">Регистрация</a>{% endif %}
+</div>
+</header>
+
+<main class="max-w-6xl mx-auto p-4 space-y-5">
+<section class="grid lg:grid-cols-[1fr,340px] gap-5 items-stretch">
+<div class="bg-white/20 backdrop-blur border border-white/50 rounded-3xl p-6 shadow-2xl">
+<p class="uppercase tracking-widest text-white/80 text-sm font-bold">Ощущаемая температура сейчас</p>
+<div id="feels-big" class="text-[96px] leading-none font-black drop-shadow mt-2">{% if result %}{{ result.feels }}°{% else %}-33°{% endif %}</div>
+<p class="text-white/85 max-w-xl">Введите температуру и ветер — браузер сразу пересчитает ощущение холода, а сервер даст объяснимый вывод и после входа сохранит проверку в историю. Решение о занятиях принимают школа и родители.</p>
+{% if result %}
+<div class="mt-4 rounded-2xl p-4 font-bold {% if result.advice == 'Остаться дома' %}bg-red-600{% elif result.advice.startswith('Очень') %}bg-amber-500 text-stone-900{% else %}bg-emerald-600{% endif %}">
+{{ result.city }}: {{ result.advice }}
+<span class="block text-sm font-normal mt-1">{{ result.temp }}°C · ветер {{ result.wind }} м/с · группа: {{ result.age_group }} · {% if result.saved %}сохранено в историю{% else %}без сохранения — нет входа{% endif %}</span>
+</div>
+{% endif %}
+</div>
+
+<div class="bg-white rounded-3xl shadow-2xl p-5 text-sky-950">
+<h2 class="text-xl font-black mb-3">Прогноз вручную</h2>
+<form method="post" action="/calculate" class="space-y-3">
+<input name="city" class="field" placeholder="Город или посёлок" value="Сыктывкар">
+<label class="block text-sm font-bold">Температура, °C<input id="temp-input" name="temp" type="number" class="field mt-1" value="-30"></label>
+<label class="block text-sm font-bold">Ветер, м/с<input id="wind-input" name="wind" type="number" min="0" class="field mt-1" value="10"></label>
+<select name="age_group" class="field">
+<option value="младшая">Младшая группа</option>
+<option value="средняя" selected>Средняя группа</option>
+<option value="старшая">Старшая группа</option>
+</select>
+<p>Ощущается как: <strong id="feels-live" class="bg-sky-100 border border-sky-700 rounded px-2 py-0.5">-33</strong> °C</p>
+<button class="w-full bg-sky-700 hover:bg-sky-600 text-white font-black py-2.5 rounded-xl">Рассчитать{% if user %} и сохранить{% endif %}</button>
+</form>
+{% if not user %}<p class="text-sm mt-3 bg-yellow-100 border border-yellow-600 rounded p-2">История доступна после <a class="underline font-bold" href="/login">входа</a>.</p>{% endif %}
+</div>
+</section>
+
+{% if user %}
+<section class="grid md:grid-cols-3 gap-4">
+<div class="bg-white/20 backdrop-blur border border-white/40 rounded-3xl p-5 text-center"><div class="text-4xl font-black">{{ history|length }}</div><p>проверок в истории</p></div>
+<div class="bg-white/20 backdrop-blur border border-white/40 rounded-3xl p-5 text-center"><div class="text-4xl font-black">{{ min_feels }}°</div><p>самая низкая ощущаемая</p></div>
+<div class="bg-white/20 backdrop-blur border border-white/40 rounded-3xl p-5 text-center"><div class="text-4xl font-black text-red-200">{{ dangerous }}</div><p>выводов «Остаться дома»</p></div>
+</section>
+
+<section class="bg-white rounded-3xl shadow-2xl p-5 text-sky-950">
+<h2 class="text-xl font-black mb-3">Моя погодная история</h2>
+<div class="overflow-x-auto">
+<table class="w-full text-sm">
+<thead><tr class="text-left border-b-2 border-sky-700"><th class="py-2">Город</th><th>Темп.</th><th>Ветер</th><th>Ощущается</th><th>Группа</th><th>Вывод</th><th></th></tr></thead>
+<tbody>
+{% for row in history %}
+<tr class="border-b">
+<td class="py-2 font-bold">{{ row.city }}</td><td>{{ row.temp }}°</td><td>{{ row.wind }}</td><td><span class="bg-sky-100 border border-sky-700 rounded px-2">{{ row.feels }}°</span></td><td>{{ row.age_group }}</td><td>{{ row.advice }}</td>
+<td><form class="delete-form" method="post" action="/delete/{{ row.id }}"><button class="text-red-700 underline">удалить</button></form></td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+</section>
+{% endif %}
+</main>
+
+<script src="{{ url_for('static', filename='script.js') }}"></script>
+</body>
+</html>
+
+
+======================================================================
+ФАЙЛ: webapp\static\style.css
+======================================================================
+body {
+  font-family: Arial, sans-serif;
+}
+
+.delete-form {
+  display: inline;
+}
+
+.field {
+  border: 1px solid rgb(255, 255, 255);
+  border-radius: 8px;
+  padding: 9px 10px;
+  background: white;
+  color: rgb(12, 74, 110);
+  width: 100%;
+}
+
+[x-cloak] {
+  display: none !important;
+}
+
+
+======================================================================
+ФАЙЛ: webapp\static\script.js
+======================================================================
+var temp = document.getElementById("temp-input");
+var wind = document.getElementById("wind-input");
+var feels = document.getElementById("feels-live");
+var feelsBig = document.getElementById("feels-big");
+
+function updateFeels() {
+  var value = Math.round(Number(temp.value || 0) - Number(wind.value || 0) * 0.3);
+  feels.textContent = value;
+  feelsBig.textContent = value + "°";
+}
+
+temp.addEventListener("input", updateFeels);
+wind.addEventListener("input", updateFeels);
+updateFeels();
+
+document.querySelectorAll(".delete-form").forEach(function (form) {
+  form.addEventListener("submit", function (event) {
+    if (!confirm("Удалить проверку из истории?")) {
+      event.preventDefault();
+    }
+  });
+});
+
+
+======================================================================
+ФАЙЛ: run.bat
+======================================================================
+@echo off
+title МорозШкола
+cd /d "%~dp0"
+python -m pip install -r requirements.txt
+python app.py
+pause
+
+
+======================================================================
+ФАЙЛ: requirements.txt
+======================================================================
+Flask==3.1.3
+Flask-SQLAlchemy==3.1.1
+

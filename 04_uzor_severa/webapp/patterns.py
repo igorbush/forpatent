@@ -38,7 +38,7 @@ def index():
     symbol_id = request.args.get("symbol_id", type=int)
     selected = None
     if symbol_id:
-        selected = Symbol.query.get(symbol_id)
+        selected = db.session.get(Symbol, symbol_id)
     if selected is None and symbols:
         selected = symbols[0]
 
@@ -82,7 +82,7 @@ def save_pattern():
     if rows > 9:
         rows = 9
 
-    symbol = Symbol.query.get(symbol_id) if symbol_id else None
+    symbol = db.session.get(Symbol, symbol_id) if symbol_id else None
     if symbol and title:
         pattern = make_pattern(symbol.picture, second_picture_for(symbol), rows)
         db.session.add(

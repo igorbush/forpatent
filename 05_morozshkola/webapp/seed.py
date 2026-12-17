@@ -14,7 +14,7 @@ def seed_data():
         rows = [
             Check(user_id=demo.id, city="Сыктывкар", temp=-30, wind=10, feels=-33, age_group="средняя", advice="Обычная учёба, тёплая одежда"),
             Check(user_id=demo.id, city="Воркута", temp=-38, wind=15, feels=-42, age_group="средняя", advice="Остаться дома"),
-            Check(user_id=demo.id, city="Ухта", temp=-25, wind=5, feels=-27, age_group="старшая", advice="Обычная учёба, тёплая одежда"),
+            Check(user_id=demo.id, city="Ухта", temp=-25, wind=5, feels=-26, age_group="старшая", advice="Обычная учёба, тёплая одежда"),
         ]
         db.session.add_all(rows)
         db.session.commit()

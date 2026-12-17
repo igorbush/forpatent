@@ -48,10 +48,10 @@ def index():
     )
 
 
-@main_bp.route("/check-password")
+@main_bp.route("/check-password", methods=["POST"])
 def check_password():
     user = current_user()
-    password = request.args.get("password", "")
+    password = request.form.get("password", "")
     score = password_score(password)
     if score <= 1:
         text = "Слабый пароль"
@@ -61,7 +61,7 @@ def check_password():
         text = "Хороший пароль"
     questions = Question.query.order_by(Question.id).all()
     attempts, best = load_attempts(user)
-    result = {"password": password, "score": score, "text": text}
+    result = {"score": score, "text": text}
     return render_template(
         "index.html", questions=questions, attempts=attempts, result=result, user=user, best=best
     )
@@ -137,7 +137,7 @@ def delete_question(question_id):
     denied = require_login()
     if denied:
         return denied
-    question = Question.query.get(question_id)
+    question = db.session.get(Question, question_id)
     if question:
         db.session.delete(question)
         db.session.commit()

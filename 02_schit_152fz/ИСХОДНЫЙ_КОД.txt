@@ -1,0 +1,474 @@
+Исходный текст программы «Щит 152-ФЗ»
+Номинация «Код будущего». Распечатка исходного текста для депонируемых материалов (Приложение №3 к Положению, до 70 страниц).
+Библиотеки в папке static/vendor в распечатку не входят: это сторонние библиотеки Tailwind CSS, Alpine.js, их копии приложены в архиве программы.
+
+======================================================================
+ФАЙЛ: app.py
+======================================================================
+import os
+
+from webapp import create_app
+
+app = create_app()
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", "5000"))
+    app.run(port=port, debug=True)
+
+
+======================================================================
+ФАЙЛ: webapp\__init__.py
+======================================================================
+import os
+
+from flask import Flask
+from .extensions import db
+from .seed import seed_data
+
+
+def create_app():
+    app = Flask(__name__)
+    app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "school-secret-key")
+    app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///data.db"
+    app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+
+    db.init_app(app)
+
+    from .auth import auth_bp
+    from .checks import main_bp
+
+    app.register_blueprint(auth_bp)
+    app.register_blueprint(main_bp)
+
+    with app.app_context():
+        db.create_all()
+        seed_data()
+
+    return app
+
+
+======================================================================
+ФАЙЛ: webapp\auth.py
+======================================================================
+from flask import Blueprint, redirect, render_template, request, session, url_for
+from .extensions import db
+from .models import User
+
+auth_bp = Blueprint("auth", __name__)
+
+
+def current_user():
+    user_id = session.get("user_id")
+    if not user_id:
+        return None
+    return db.session.get(User, user_id)
+
+
+def require_login():
+    if "user_id" not in session:
+        return redirect(url_for("auth.login"))
+    return None
+
+
+@auth_bp.route("/register", methods=["GET", "POST"])
+def register():
+    error = ""
+    if request.method == "POST":
+        username = request.form.get("username", "").strip()
+        password = request.form.get("password", "")
+        if len(username) < 3:
+            error = "Логин должен быть не короче 3 символов."
+        elif len(password) < 4:
+            error = "Пароль должен быть не короче 4 символов."
+        else:
+            exists = User.query.filter_by(username=username).first()
+            if exists:
+                error = "Такой логин уже занят."
+            else:
+                user = User(username=username)
+                user.set_password(password)
+                db.session.add(user)
+                db.session.commit()
+                session["user_id"] = user.id
+                session["username"] = user.username
+                return redirect(url_for("main.index"))
+    return render_template("auth.html", mode="register", error=error, user=None)
+
+
+@auth_bp.route("/login", methods=["GET", "POST"])
+def login():
+    error = ""
+    if request.method == "POST":
+        username = request.form.get("username", "").strip()
+        password = request.form.get("password", "")
+        user = User.query.filter_by(username=username).first()
+        if user is None or not user.check_password(password):
+            error = "Неверный логин или пароль."
+        else:
+            session["user_id"] = user.id
+            session["username"] = user.username
+            return redirect(url_for("main.index"))
+    return render_template("auth.html", mode="login", error=error, user=None)
+
+
+@auth_bp.route("/logout")
+def logout():
+    session.clear()
+    return redirect(url_for("main.index"))
+
+
+======================================================================
+ФАЙЛ: webapp\checks.py
+======================================================================
+import re
+from flask import Blueprint, redirect, render_template, request, session, url_for
+from .auth import current_user, require_login
+from .extensions import db
+from .models import Check
+
+main_bp = Blueprint("main", __name__)
+
+PATTERNS = [
+    ("Телефоны", r"(?:\+7|8)[\s\-]?\(?\d{3}\)?[\s\-]?\d{3}[\s\-]?\d{2}[\s\-]?\d{2}", "[телефон скрыт]"),
+    ("Электронные почты", r"[\w.+-]+@[\w-]+\.[\w.-]+", "[почта скрыта]"),
+    ("Даты рождения", r"\b\d{2}\.\d{2}\.\d{4}\b", "[дата скрыта]"),
+    ("СНИЛС", r"\b\d{3}-\d{3}-\d{3}\s?\d{2}\b", "[СНИЛС скрыт]"),
+]
+
+
+def check_text(text):
+    counts = []
+    clean = text
+    for name, pattern, label in PATTERNS:
+        found = re.findall(pattern, clean)
+        counts.append((name, len(found)))
+        clean = re.sub(pattern, label, clean)
+    return clean, counts
+
+
+@main_bp.route("/")
+def index():
+    user = current_user()
+    history = []
+    if user:
+        history = Check.query.filter_by(user_id=user.id).order_by(Check.id.desc()).limit(20).all()
+    return render_template(
+        "index.html",
+        history=history,
+        text="",
+        clean_text="",
+        counts=[],
+        total=0,
+        user=user,
+    )
+
+
+@main_bp.route("/check", methods=["POST"])
+def check():
+    denied = require_login()
+    if denied:
+        return denied
+    text = request.form.get("text", "")
+    clean_text, counts = check_text(text)
+    total = 0
+    for name, count in counts:
+        total = total + count
+
+    record = Check(
+        user_id=session["user_id"],
+        found_count=total,
+        phone_count=counts[0][1],
+        email_count=counts[1][1],
+        date_count=counts[2][1],
+        snils_count=counts[3][1],
+    )
+    db.session.add(record)
+    db.session.commit()
+
+    user = current_user()
+    history = Check.query.filter_by(user_id=user.id).order_by(Check.id.desc()).limit(20).all()
+    return render_template(
+        "index.html",
+        history=history,
+        text=text,
+        clean_text=clean_text,
+        counts=counts,
+        total=total,
+        user=user,
+    )
+
+
+@main_bp.route("/delete/<int:check_id>", methods=["POST"])
+def delete_check(check_id):
+    denied = require_login()
+    if denied:
+        return denied
+    record = Check.query.filter_by(id=check_id, user_id=session["user_id"]).first()
+    if record:
+        db.session.delete(record)
+        db.session.commit()
+    return redirect(url_for("main.index"))
+
+
+======================================================================
+ФАЙЛ: webapp\extensions.py
+======================================================================
+from flask_sqlalchemy import SQLAlchemy
+
+db = SQLAlchemy()
+
+
+======================================================================
+ФАЙЛ: webapp\models.py
+======================================================================
+from werkzeug.security import check_password_hash, generate_password_hash
+from .extensions import db
+
+
+class User(db.Model):
+    __tablename__ = "users"
+
+    id = db.Column(db.Integer, primary_key=True)
+    username = db.Column(db.String(80), unique=True, nullable=False)
+    password_hash = db.Column(db.String(255), nullable=False)
+
+    def set_password(self, password):
+        self.password_hash = generate_password_hash(password)
+
+    def check_password(self, password):
+        return check_password_hash(self.password_hash, password)
+
+
+class Check(db.Model):
+    __tablename__ = "checks"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
+    found_count = db.Column(db.Integer, nullable=False, default=0)
+    phone_count = db.Column(db.Integer, nullable=False, default=0)
+    email_count = db.Column(db.Integer, nullable=False, default=0)
+    date_count = db.Column(db.Integer, nullable=False, default=0)
+    snils_count = db.Column(db.Integer, nullable=False, default=0)
+    created = db.Column(db.DateTime, server_default=db.func.now())
+
+
+======================================================================
+ФАЙЛ: webapp\seed.py
+======================================================================
+from .extensions import db
+from .models import User
+
+
+def seed_data():
+    if not User.query.filter_by(username="demo").first():
+        demo = User(username="demo")
+        demo.set_password("demo1234")
+        db.session.add(demo)
+        db.session.commit()
+
+
+======================================================================
+ФАЙЛ: webapp\templates\auth.html
+======================================================================
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>{% if mode == "register" %}Новый оператор{% else %}Вход оператора{% endif %} — Щит 152-ФЗ</title>
+<script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
+<script defer src="{{ url_for('static', filename='vendor/alpine.js') }}"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="bg-slate-950 text-emerald-100 min-h-screen font-mono">
+<header class="border-b border-emerald-800 px-4 py-3">
+<a href="/" class="text-xl font-bold text-emerald-300">[ Щит 152-ФЗ ]</a>
+</header>
+<main class="max-w-md mx-auto p-4 mt-10">
+<div class="bg-slate-900 border border-emerald-700 rounded-lg shadow-2xl p-6">
+<p class="text-emerald-500 text-sm">$ access --{{ "register" if mode == "register" else "login" }}</p>
+<h1 class="text-2xl font-bold my-3">{% if mode == "register" %}Регистрация{% else %}Вход{% endif %}</h1>
+{% if error %}<div class="bg-red-950 border border-red-500 text-red-300 rounded p-3 mb-4">{{ error }}</div>{% endif %}
+<form method="post" class="space-y-4">
+<label class="block">Логин<input name="username" class="field-dark mt-1" required></label>
+<label class="block">Пароль<input name="password" type="password" class="field-dark mt-1" required></label>
+<button class="w-full bg-emerald-700 hover:bg-emerald-600 text-white font-bold py-2 rounded">{% if mode == "register" %}Создать аккаунт{% else %}Войти{% endif %}</button>
+</form>
+{% if mode == "register" %}
+<p class="mt-4">Уже есть доступ? <a class="underline text-emerald-300" href="/login">Войти</a></p>
+{% else %}
+<p class="mt-4">Нет доступа? <a class="underline text-emerald-300" href="/register">Регистрация</a></p>
+<p class="text-slate-400 text-sm mt-2">Демо: demo / demo1234</p>
+{% endif %}
+</div>
+</main>
+</body>
+</html>
+
+
+======================================================================
+ФАЙЛ: webapp\templates\index.html
+======================================================================
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Щит 152-ФЗ — консоль проверки</title>
+<script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
+<script defer src="{{ url_for('static', filename='vendor/alpine.js') }}"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="bg-slate-950 text-emerald-100 min-h-screen font-mono">
+<header class="border-b border-emerald-800 bg-slate-900 sticky top-0 z-40" x-data="{open:false}">
+<div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
+<a href="/" class="text-xl font-bold text-emerald-300">[ Щит 152-ФЗ ]</a>
+<div class="hidden md:flex items-center gap-3 text-sm">
+{% if user %}
+<span class="text-emerald-400">operator: {{ user.username }}</span>
+<span class="text-red-400">● online</span>
+<a href="/logout" class="border border-emerald-600 px-3 py-1 rounded hover:bg-emerald-800">Выйти</a>
+{% else %}
+<span class="text-red-400">● guest</span>
+<a href="/login" class="underline">Вход</a>
+<a href="/register" class="bg-red-700 text-white px-3 py-1 rounded">Регистрация</a>
+{% endif %}
+</div>
+<button class="md:hidden" @click="open = !open">Меню</button>
+</div>
+<div x-show="open" class="md:hidden px-4 pb-3 space-y-2">
+{% if user %}<p>{{ user.username }}</p><a class="block underline" href="/logout">Выйти</a>
+{% else %}<a class="block underline" href="/login">Вход</a><a class="block underline" href="/register">Регистрация</a>{% endif %}
+</div>
+</header>
+
+<main class="max-w-6xl mx-auto p-4 space-y-5">
+<div class="bg-slate-900 border border-emerald-800 rounded-lg p-5">
+<p class="text-emerald-500">$ shield --local-only --db-history=counts-only</p>
+<h1 class="text-3xl md:text-4xl font-bold mt-2">Проверка документа перед публикацией</h1>
+<p class="text-slate-300 mt-2">Обработка идёт локально на сервере Flask. Исходный текст не сохраняется: в базу пишутся только счётчики найденных типов данных, история доступна владельцу аккаунта.</p>
+</div>
+
+{% if user %}
+<div class="grid lg:grid-cols-2 gap-5">
+<div class="bg-slate-900 border border-emerald-700 rounded-lg p-5">
+<h2 class="text-red-400 font-bold mb-3">Входящий документ</h2>
+<form method="post" action="/check">
+<textarea id="text-input" name="text" rows="9" class="field-dark font-mono" placeholder="Вставьте текст...">{{ text }}</textarea>
+<div class="flex items-center justify-between mt-3">
+<span class="text-slate-400">символов: <span id="char-count" class="text-emerald-300">0</span></span>
+<button class="bg-red-700 hover:bg-red-600 text-white px-4 py-2 rounded font-bold">Сканировать →</button>
+</div>
+</form>
+</div>
+
+<div class="bg-slate-900 border border-slate-700 rounded-lg p-5">
+<h2 class="text-emerald-400 font-bold mb-3">Результат сканирования</h2>
+{% if clean_text %}
+<div class="space-y-2 mb-4">
+{% for name, count in counts %}
+<div class="flex justify-between border-b border-slate-800 pb-1"><span>{{ name }}</span><span class="{% if count > 0 %}text-red-400 font-bold{% else %}text-slate-500{% endif %}">{{ count }}</span></div>
+{% endfor %}
+<p class="pt-2">Всего: <span class="bg-red-700 text-white px-2 py-0.5 rounded">{{ total }}</span></p>
+</div>
+<p class="text-slate-400 text-sm mb-1">Очищенный текст:</p>
+<div class="bg-black border border-slate-800 rounded p-3 text-green-300 whitespace-pre-wrap">{{ clean_text }}</div>
+{% else %}
+<p class="text-slate-500">Пока пусто. Вставьте текст слева и нажмите сканирование.</p>
+<div class="mt-4 text-emerald-700">awaiting input_</div>
+{% endif %}
+</div>
+</div>
+
+<div class="bg-slate-900 border border-slate-800 rounded-lg p-5">
+<h2 class="font-bold text-emerald-300 mb-3">Журнал оператора: {{ user.username }}</h2>
+<div class="overflow-x-auto">
+<table class="w-full text-sm">
+<thead><tr class="text-left text-slate-400 border-b border-slate-700"><th class="py-2">ID</th><th>Всего</th><th>Телефоны</th><th>Почты</th><th>Даты</th><th>СНИЛС</th><th>Время</th><th></th></tr></thead>
+<tbody>
+{% for row in history %}
+<tr class="border-b border-slate-800">
+<td class="py-2">{{ row.id }}</td><td class="text-red-400 font-bold">{{ row.found_count }}</td><td>{{ row.phone_count }}</td><td>{{ row.email_count }}</td><td>{{ row.date_count }}</td><td>{{ row.snils_count }}</td><td class="text-slate-400">{{ row.created }}</td>
+<td><form class="delete-form" method="post" action="/delete/{{ row.id }}"><button class="text-red-400 underline">удалить</button></form></td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+</div>
+{% else %}
+<div class="bg-slate-900 border border-red-800 rounded-lg p-5">
+<p class="text-red-400 font-bold">Доступ запрещён для гостя.</p>
+<p class="text-slate-300 mt-2">Войдите или зарегистрируйтесь, чтобы сканировать документы и видеть свой журнал.</p>
+<div class="flex gap-3 mt-4">
+<a href="/login" class="bg-emerald-700 text-white px-4 py-2 rounded font-bold">Вход</a>
+<a href="/register" class="bg-red-700 text-white px-4 py-2 rounded font-bold">Регистрация</a>
+</div>
+</div>
+{% endif %}
+</main>
+
+<script src="{{ url_for('static', filename='script.js') }}"></script>
+</body>
+</html>
+
+
+======================================================================
+ФАЙЛ: webapp\static\style.css
+======================================================================
+body {
+  font-family: Consolas, monospace;
+}
+
+.delete-form {
+  display: inline;
+}
+
+.field-dark {
+  background: rgb(2, 6, 23);
+  color: rgb(134, 239, 172);
+  border: 1px solid rgb(4, 120, 87);
+  border-radius: 6px;
+  padding: 10px;
+  width: 100%;
+}
+
+
+======================================================================
+ФАЙЛ: webapp\static\script.js
+======================================================================
+var input = document.getElementById("text-input");
+var counter = document.getElementById("char-count");
+
+if (input && counter) {
+  function updateCount() {
+    counter.textContent = input.value.length;
+  }
+  input.addEventListener("input", updateCount);
+  updateCount();
+}
+
+document.querySelectorAll(".delete-form").forEach(function (form) {
+  form.addEventListener("submit", function (event) {
+    if (!confirm("Удалить запись истории?")) {
+      event.preventDefault();
+    }
+  });
+});
+
+
+======================================================================
+ФАЙЛ: run.bat
+======================================================================
+@echo off
+title Щит 152-ФЗ
+cd /d "%~dp0"
+python -m pip install -r requirements.txt
+python app.py
+pause
+
+
+======================================================================
+ФАЙЛ: requirements.txt
+======================================================================
+Flask==3.1.3
+Flask-SQLAlchemy==3.1.1
+

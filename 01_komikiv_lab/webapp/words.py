@@ -13,7 +13,7 @@ def index():
     word_id = request.args.get("word_id", type=int)
     selected = None
     if word_id:
-        selected = Word.query.get(word_id)
+        selected = db.session.get(Word, word_id)
     if selected is None and words:
         selected = words[0]
 
@@ -57,7 +57,7 @@ def delete_word(word_id):
     denied = require_login()
     if denied:
         return denied
-    word = Word.query.get(word_id)
+    word = db.session.get(Word, word_id)
     if word:
         Progress.query.filter_by(word_id=word_id).delete()
         db.session.delete(word)

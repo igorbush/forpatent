@@ -20,7 +20,8 @@ Tailwind CSS + Alpine.js. Предпросмотр гостям, сохране�
 2. Выполните: python app.py
 3. Откройте: http://127.0.0.1:5000
 
-База данных Flask-SQLAlchemy создаётся в webapp/instance/data.db.
+База данных Flask-SQLAlchemy создаётся в instance/data.db.
+Библиотеки Tailwind CSS и Alpine.js лежат локально в webapp/static/vendor/ — интернет для работы интерфейса не нужен.
 Значения символов из seed.py учебные: перед конкурсом сверить с учителем или специалистом.
 
 Для конкурса «Код будущего»:

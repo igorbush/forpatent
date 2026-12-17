@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <title>{% if mode == "register" %}Новый игрок{% else %}Вход игрока{% endif %} — КиберГигиена 89</title>
-<script src="https://cdn.tailwindcss.com"></script>
-<script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+<script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
+<script defer src="{{ url_for('static', filename='vendor/alpine.js') }}"></script>
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body class="bg-indigo-950 text-white min-h-screen" style="background-image: radial-gradient(circle at 20% 20%, rgb(109, 40, 217) 0, transparent 35%), radial-gradient(circle at 85% 15%, rgb(236, 72, 153) 0, transparent 30%);">

@@ -1,0 +1,746 @@
+Исходный текст программы «КомиТропа»
+Номинация «Код будущего». Распечатка исходного текста для депонируемых материалов (Приложение №3 к Положению, до 70 страниц).
+Библиотеки в папке static/vendor в распечатку не входят: это сторонние библиотеки Tailwind CSS, Alpine.js и Leaflet, их копии приложены в архиве программы.
+
+======================================================================
+ФАЙЛ: app.py
+======================================================================
+import os
+
+from webapp import create_app
+
+app = create_app()
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", "5000"))
+    app.run(port=port, debug=True)
+
+
+======================================================================
+ФАЙЛ: webapp\__init__.py
+======================================================================
+import os
+
+from flask import Flask
+from .extensions import db
+from .seed import seed_data
+
+
+def create_app():
+    app = Flask(__name__)
+    app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "school-secret-key")
+    app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///data.db"
+    app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+
+    db.init_app(app)
+
+    from .auth import auth_bp
+    from .trips import main_bp
+
+    app.register_blueprint(auth_bp)
+    app.register_blueprint(main_bp)
+
+    with app.app_context():
+        db.create_all()
+        seed_data()
+
+    return app
+
+
+======================================================================
+ФАЙЛ: webapp\auth.py
+======================================================================
+from flask import Blueprint, redirect, render_template, request, session, url_for
+from .extensions import db
+from .models import User
+
+auth_bp = Blueprint("auth", __name__)
+
+
+def current_user():
+    user_id = session.get("user_id")
+    if not user_id:
+        return None
+    return db.session.get(User, user_id)
+
+
+def require_login():
+    if "user_id" not in session:
+        return redirect(url_for("auth.login"))
+    return None
+
+
+@auth_bp.route("/register", methods=["GET", "POST"])
+def register():
+    error = ""
+    if request.method == "POST":
+        username = request.form.get("username", "").strip()
+        password = request.form.get("password", "")
+        if len(username) < 3:
+            error = "Логин должен быть не короче 3 символов."
+        elif len(password) < 4:
+            error = "Пароль должен быть не короче 4 символов."
+        else:
+            exists = User.query.filter_by(username=username).first()
+            if exists:
+                error = "Такой логин уже занят."
+            else:
+                user = User(username=username)
+                user.set_password(password)
+                db.session.add(user)
+                db.session.commit()
+                session["user_id"] = user.id
+                session["username"] = user.username
+                return redirect(url_for("main.index"))
+    return render_template("auth.html", mode="register", error=error, user=None)
+
+
+@auth_bp.route("/login", methods=["GET", "POST"])
+def login():
+    error = ""
+    if request.method == "POST":
+        username = request.form.get("username", "").strip()
+        password = request.form.get("password", "")
+        user = User.query.filter_by(username=username).first()
+        if user is None or not user.check_password(password):
+            error = "Неверный логин или пароль."
+        else:
+            session["user_id"] = user.id
+            session["username"] = user.username
+            return redirect(url_for("main.index"))
+    return render_template("auth.html", mode="login", error=error, user=None)
+
+
+@auth_bp.route("/logout")
+def logout():
+    session.clear()
+    return redirect(url_for("main.index"))
+
+
+======================================================================
+ФАЙЛ: webapp\extensions.py
+======================================================================
+from flask_sqlalchemy import SQLAlchemy
+
+db = SQLAlchemy()
+
+
+======================================================================
+ФАЙЛ: webapp\models.py
+======================================================================
+from werkzeug.security import check_password_hash, generate_password_hash
+from .extensions import db
+
+
+class User(db.Model):
+    __tablename__ = "users"
+
+    id = db.Column(db.Integer, primary_key=True)
+    username = db.Column(db.String(80), unique=True, nullable=False)
+    password_hash = db.Column(db.String(255), nullable=False)
+
+    def set_password(self, password):
+        self.password_hash = generate_password_hash(password)
+
+    def check_password(self, password):
+        return check_password_hash(self.password_hash, password)
+
+
+class Place(db.Model):
+    __tablename__ = "places"
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(160), unique=True, nullable=False)
+    lat = db.Column(db.Float, nullable=False)
+    lon = db.Column(db.Float, nullable=False)
+    kind = db.Column(db.String(80), default="населённый пункт")
+
+
+class Route(db.Model):
+    __tablename__ = "routes"
+
+    id = db.Column(db.Integer, primary_key=True)
+    start_id = db.Column(db.Integer, db.ForeignKey("places.id"), nullable=False)
+    finish_id = db.Column(db.Integer, db.ForeignKey("places.id"), nullable=False)
+    km = db.Column(db.Float, nullable=False)
+    summer_factor = db.Column(db.Float, nullable=False, default=1.0)
+    winter_factor = db.Column(db.Float, nullable=False, default=1.0)
+    danger = db.Column(db.String(255), default="")
+
+    start_place = db.relationship("Place", foreign_keys=[start_id])
+    finish_place = db.relationship("Place", foreign_keys=[finish_id])
+
+
+class Favorite(db.Model):
+    __tablename__ = "favorites"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
+    start_id = db.Column(db.Integer, db.ForeignKey("places.id"), nullable=False)
+    finish_id = db.Column(db.Integer, db.ForeignKey("places.id"), nullable=False)
+    season = db.Column(db.String(20), nullable=False)
+    path_text = db.Column(db.Text, nullable=False)
+    hours = db.Column(db.Float, nullable=False)
+    created = db.Column(db.DateTime, server_default=db.func.now())
+
+
+======================================================================
+ФАЙЛ: webapp\seed.py
+======================================================================
+from .extensions import db
+from .models import Place, Route, User
+
+
+def seed_data():
+    if not User.query.filter_by(username="demo").first():
+        demo = User(username="demo")
+        demo.set_password("demo1234")
+        db.session.add(demo)
+        db.session.commit()
+
+    if Place.query.count() == 0:
+        places = [
+            Place(name="Сыктывкар", lat=61.67, lon=50.82, kind="столица"),
+            Place(name="Ыб", lat=61.49, lon=50.75, kind="село"),
+            Place(name="Ухта", lat=63.57, lon=53.70, kind="город"),
+            Place(name="Печора", lat=65.15, lon=57.22, kind="город"),
+            Place(name="Воркута", lat=67.47, lon=64.04, kind="город"),
+            Place(name="Усть-Цильма", lat=65.44, lon=52.18, kind="село"),
+        ]
+        db.session.add_all(places)
+        db.session.commit()
+
+    if Route.query.count() == 0:
+        by_name = {}
+        for place in Place.query.all():
+            by_name[place.name] = place
+        routes = [
+            Route(start_id=by_name["Сыктывкар"].id, finish_id=by_name["Ыб"].id, km=45, summer_factor=1.0, winter_factor=1.3, danger="Участок у реки"),
+            Route(start_id=by_name["Ыб"].id, finish_id=by_name["Ухта"].id, km=290, summer_factor=1.0, winter_factor=1.5, danger="Зимой дольше из-за снега"),
+            Route(start_id=by_name["Сыктывкар"].id, finish_id=by_name["Ухта"].id, km=330, summer_factor=1.1, winter_factor=1.4, danger="Трасса с участками без связи"),
+            Route(start_id=by_name["Ухта"].id, finish_id=by_name["Печора"].id, km=170, summer_factor=1.0, winter_factor=1.6, danger="Северный участок"),
+            Route(start_id=by_name["Печора"].id, finish_id=by_name["Воркута"].id, km=560, summer_factor=1.2, winter_factor=1.9, danger="Дальняя дорога, нужна подготовка"),
+            Route(start_id=by_name["Сыктывкар"].id, finish_id=by_name["Усть-Цильма"].id, km=380, summer_factor=1.1, winter_factor=1.8, danger="Зимник и переправы"),
+        ]
+        db.session.add_all(routes)
+        db.session.commit()
+
+
+======================================================================
+ФАЙЛ: webapp\trips.py
+======================================================================
+from flask import Blueprint, redirect, render_template, request, session, url_for
+from .auth import current_user, require_login
+from .extensions import db
+from .models import Favorite, Place, Route
+
+main_bp = Blueprint("main", __name__)
+
+
+def build_edges(season):
+    edges = []
+    for route in Route.query.all():
+        if season == "winter":
+            factor = route.winter_factor
+        else:
+            factor = route.summer_factor
+        hours = route.km / 50 * factor
+        edges.append((route.start_place.name, route.finish_place.name, hours))
+    return edges
+
+
+def find_dijkstra(edges, start, finish):
+    graph = {}
+    places = []
+    for a, b, hours in edges:
+        if a not in graph:
+            graph[a] = []
+        if b not in graph:
+            graph[b] = []
+        graph[a].append((b, hours))
+        graph[b].append((a, hours))
+        if a not in places:
+            places.append(a)
+        if b not in places:
+            places.append(b)
+    if start not in graph or finish not in graph:
+        return [], 0
+
+    dist = {}
+    prev = {}
+    for place in places:
+        dist[place] = 1000000
+    dist[start] = 0
+    visited = []
+
+    while len(visited) < len(places):
+        current = ""
+        best = 1000000
+        for place in places:
+            if place not in visited and dist[place] < best:
+                best = dist[place]
+                current = place
+        if current == "":
+            break
+        visited.append(current)
+        if current == finish:
+            break
+        for neighbor, hours in graph[current]:
+            new_dist = dist[current] + hours
+            if new_dist < dist[neighbor]:
+                dist[neighbor] = new_dist
+                prev[neighbor] = current
+
+    if dist.get(finish, 1000000) >= 1000000:
+        return [], 0
+
+    path = [finish]
+    while path[-1] != start:
+        if path[-1] not in prev:
+            return [], 0
+        path.append(prev[path[-1]])
+    path.reverse()
+    return path, round(dist[finish], 1)
+
+
+@main_bp.route("/")
+def index():
+    user = current_user()
+    places = Place.query.order_by(Place.name).all()
+    routes = Route.query.all()
+
+    start = request.args.get("start", places[0].name if places else "")
+    finish = request.args.get("finish", places[-1].name if places else "")
+    season = request.args.get("season", "summer")
+    if season not in ["summer", "winter"]:
+        season = "summer"
+
+    path = []
+    hours = 0
+    route_path = []
+    if start and finish and start != finish:
+        path, hours = find_dijkstra(build_edges(season), start, finish)
+        by_name = {}
+        for place in places:
+            by_name[place.name] = place
+        for name in path:
+            place = by_name.get(name)
+            if place:
+                route_path.append([place.lat, place.lon])
+
+    favorites = []
+    if user:
+        favorites = Favorite.query.filter_by(user_id=user.id).order_by(Favorite.id.desc()).all()
+
+    places_data = []
+    for place in places:
+        places_data.append({"name": place.name, "lat": place.lat, "lon": place.lon, "kind": place.kind})
+
+    return render_template(
+        "index.html",
+        places=places,
+        routes=routes,
+        start=start,
+        finish=finish,
+        season=season,
+        path=path,
+        hours=hours,
+        route_path=route_path,
+        places_data=places_data,
+        user=user,
+        favorites=favorites,
+    )
+
+
+@main_bp.route("/add-place", methods=["POST"])
+def add_place():
+    denied = require_login()
+    if denied:
+        return denied
+    name = request.form.get("name", "").strip()
+    kind = request.form.get("kind", "").strip()
+    try:
+        lat = float(request.form.get("lat", "0"))
+        lon = float(request.form.get("lon", "0"))
+    except ValueError:
+        return redirect(url_for("main.index"))
+    if name and -90 <= lat <= 90 and -180 <= lon <= 180 and not Place.query.filter_by(name=name).first():
+        db.session.add(Place(name=name, lat=lat, lon=lon, kind=kind))
+        db.session.commit()
+    return redirect(url_for("main.index"))
+
+
+@main_bp.route("/add", methods=["POST"])
+def add_route():
+    denied = require_login()
+    if denied:
+        return denied
+    start_id = request.form.get("start_id", type=int)
+    finish_id = request.form.get("finish_id", type=int)
+    danger = request.form.get("danger", "").strip()
+    try:
+        km = float(request.form.get("km", "0"))
+        summer_factor = float(request.form.get("summer_factor", "1"))
+        winter_factor = float(request.form.get("winter_factor", "1"))
+    except ValueError:
+        return redirect(url_for("main.index"))
+    if start_id and finish_id and start_id != finish_id and km > 0 and summer_factor > 0 and winter_factor > 0:
+        db.session.add(
+            Route(
+                start_id=start_id,
+                finish_id=finish_id,
+                km=km,
+                summer_factor=summer_factor,
+                winter_factor=winter_factor,
+                danger=danger,
+            )
+        )
+        db.session.commit()
+    return redirect(url_for("main.index"))
+
+
+@main_bp.route("/delete/<int:route_id>", methods=["POST"])
+def delete_route(route_id):
+    denied = require_login()
+    if denied:
+        return denied
+    route = db.session.get(Route, route_id)
+    if route:
+        db.session.delete(route)
+        db.session.commit()
+    return redirect(url_for("main.index"))
+
+
+@main_bp.route("/save-favorite", methods=["POST"])
+def save_favorite():
+    denied = require_login()
+    if denied:
+        return denied
+    start_name = request.form.get("start", "").strip()
+    finish_name = request.form.get("finish", "").strip()
+    season = request.form.get("season", "summer")
+    if season not in ["summer", "winter"]:
+        season = "summer"
+    start_place = Place.query.filter_by(name=start_name).first()
+    finish_place = Place.query.filter_by(name=finish_name).first()
+    if start_place and finish_place:
+        path, hours = find_dijkstra(build_edges(season), start_name, finish_name)
+        if path:
+            favorite = Favorite(
+                user_id=session["user_id"],
+                start_id=start_place.id,
+                finish_id=finish_place.id,
+                season=season,
+                path_text=" → ".join(path),
+                hours=hours,
+            )
+            db.session.add(favorite)
+            db.session.commit()
+    return redirect(url_for("main.index", start=start_name, finish=finish_name, season=season))
+
+
+@main_bp.route("/delete-favorite/<int:favorite_id>", methods=["POST"])
+def delete_favorite(favorite_id):
+    denied = require_login()
+    if denied:
+        return denied
+    favorite = Favorite.query.filter_by(id=favorite_id, user_id=session["user_id"]).first()
+    if favorite:
+        db.session.delete(favorite)
+        db.session.commit()
+    return redirect(url_for("main.index"))
+
+
+======================================================================
+ФАЙЛ: webapp\templates\auth.html
+======================================================================
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>{% if mode == "register" %}Регистрация{% else %}Вход{% endif %} — КомиТропа</title>
+<script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
+<script defer src="{{ url_for('static', filename='vendor/alpine.js') }}"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="bg-green-50 min-h-screen">
+<header class="bg-green-900 text-white px-4 py-3 shadow">
+<a href="/" class="text-xl font-bold">КомиТропа</a><span class="ml-3 text-green-300 text-sm">экспедиционный вход</span>
+</header>
+<main class="max-w-md mx-auto p-4 mt-10">
+<div class="bg-white border-t-8 border-green-800 rounded shadow-xl p-6">
+<h1 class="text-2xl font-bold text-green-950">{% if mode == "register" %}Регистрация{% else %}Вход{% endif %}</h1>
+{% if error %}<div class="bg-red-100 border border-red-600 text-red-800 rounded p-3 my-4">{{ error }}</div>{% endif %}
+<form method="post" class="space-y-4">
+<label class="block">Логин<input name="username" class="field mt-1" required></label>
+<label class="block">Пароль<input name="password" type="password" class="field mt-1" required></label>
+<button class="w-full bg-green-800 text-white font-bold py-2 rounded hover:bg-green-700">{% if mode == "register" %}Создать аккаунт{% else %}Войти{% endif %}</button>
+</form>
+{% if mode == "register" %}
+<p class="mt-4">Уже есть аккаунт? <a class="underline text-green-800" href="/login">Войти</a></p>
+{% else %}
+<p class="mt-4">Нет аккаунта? <a class="underline text-green-800" href="/register">Регистрация</a></p>
+<p class="text-sm text-stone-500 mt-2">Демо: demo / demo1234</p>
+{% endif %}
+</div>
+</main>
+</body>
+</html>
+
+
+======================================================================
+ФАЙЛ: webapp\templates\index.html
+======================================================================
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>КомиТропа — карта маршрутов Коми</title>
+<script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='vendor/leaflet.css') }}">
+<script defer src="{{ url_for('static', filename='vendor/alpine.js') }}"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="bg-green-50 min-h-screen text-stone-800">
+<header class="bg-green-950 text-white sticky top-0 z-50 shadow" x-data="{open:false}">
+<div class="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between">
+<a href="/" class="text-2xl font-black tracking-wide">Коми<span class="text-lime-400">Тропа</span></a>
+<div class="hidden md:flex items-center gap-3">
+{% if user %}
+<span class="bg-lime-500 text-green-950 px-3 py-1 rounded-full font-bold text-sm">{{ user.username }}</span>
+<a href="/logout" class="underline">Выйти</a>
+{% else %}
+<a href="/login" class="underline">Вход</a>
+<a href="/register" class="bg-lime-500 text-green-950 px-4 py-1.5 rounded-full font-bold">Регистрация</a>
+{% endif %}
+</div>
+<button class="md:hidden" @click="open = !open">Меню</button>
+</div>
+<div x-show="open" class="md:hidden px-4 pb-3 space-y-2">
+{% if user %}<p>{{ user.username }}</p><a class="block underline" href="/logout">Выйти</a>
+{% else %}<a class="block underline" href="/login">Вход</a><a class="block underline" href="/register">Регистрация</a>{% endif %}
+</div>
+</header>
+
+<main class="max-w-7xl mx-auto p-4 space-y-5">
+<div class="grid lg:grid-cols-[1fr,380px] gap-5">
+<section class="bg-white rounded-2xl shadow-xl p-4">
+<div class="flex flex-wrap justify-between items-center gap-2 mb-3">
+<h1 class="text-2xl font-black text-green-950">Карта Коми</h1>
+<span class="text-xs bg-yellow-100 border border-yellow-600 rounded px-2 py-1">учебные координаты и расстояния</span>
+</div>
+<div id="map"></div>
+</section>
+
+<aside class="space-y-4">
+<div class="bg-green-900 text-white rounded-2xl shadow-xl p-5">
+<h2 class="text-xl font-bold">Проложить маршрут</h2>
+<form id="route-form" method="get" class="mt-4 space-y-3">
+<label class="block text-sm">Откуда
+<select name="start" id="start-select" class="field mt-1 text-stone-900">
+{% for place in places %}<option value="{{ place.name }}" {% if place.name == start %}selected{% endif %}>{{ place.name }}</option>{% endfor %}
+</select></label>
+<label class="block text-sm">Куда
+<select name="finish" id="finish-select" class="field mt-1 text-stone-900">
+{% for place in places %}<option value="{{ place.name }}" {% if place.name == finish %}selected{% endif %}>{{ place.name }}</option>{% endfor %}
+</select></label>
+<label class="block text-sm">Сезон
+<select name="season" class="field mt-1 text-stone-900">
+<option value="summer" {% if season == "summer" %}selected{% endif %}>Лето</option>
+<option value="winter" {% if season == "winter" %}selected{% endif %}>Зима</option>
+</select></label>
+<p id="route-warning" class="text-red-300 font-bold text-sm"></p>
+<button class="w-full bg-lime-500 hover:bg-lime-400 text-green-950 font-black py-2.5 rounded-lg">Найти маршрут</button>
+</form>
+</div>
+
+{% if path %}
+<div class="bg-white border-2 border-red-600 rounded-2xl shadow-xl p-5">
+<p class="text-sm text-stone-500">Маршрут на карте выделен красным</p>
+<h3 class="font-black text-lg mt-1">{{ path|join(" → ") }}</h3>
+<p class="mt-2">Время в пути: <span class="bg-red-600 text-white px-2 py-0.5 rounded font-bold">{{ hours }} ч</span></p>
+{% if user %}
+<form method="post" action="/save-favorite" class="mt-4">
+<input type="hidden" name="start" value="{{ start }}">
+<input type="hidden" name="finish" value="{{ finish }}">
+<input type="hidden" name="season" value="{{ season }}">
+<button class="w-full bg-green-800 text-white py-2 rounded font-bold">Сохранить в мои маршруты</button>
+</form>
+{% else %}
+<p class="mt-3 text-sm bg-yellow-100 border border-yellow-600 rounded p-2">Сохранение доступно после <a class="underline font-bold" href="/login">входа</a>.</p>
+{% endif %}
+</div>
+{% elif start != finish %}
+<div class="bg-red-100 border border-red-600 rounded-2xl p-4 font-bold text-red-800">Маршрут не найден.</div>
+{% endif %}
+
+{% if user %}
+<div class="bg-white rounded-2xl shadow p-5">
+<h3 class="font-black mb-2">Мои маршруты</h3>
+{% for item in favorites %}
+<div class="border-b py-2 flex justify-between gap-2 items-center">
+<span class="text-sm"><strong>{{ item.path_text }}</strong><br>{{ item.hours }} ч · {{ item.season }}</span>
+<form class="delete-form" method="post" action="/delete-favorite/{{ item.id }}"><button class="text-red-700 underline text-sm">удалить</button></form>
+</div>
+{% endfor %}
+</div>
+{% endif %}
+</aside>
+</div>
+
+<div class="grid lg:grid-cols-2 gap-5">
+<section class="bg-white rounded-2xl shadow p-5">
+<h2 class="text-xl font-black mb-3">Дороги в базе</h2>
+<div class="overflow-x-auto">
+<table class="w-full text-sm">
+<thead><tr class="text-left border-b-2 border-green-800"><th class="py-2">Откуда</th><th>Куда</th><th>Км</th><th>Сезоны</th><th>Опасность</th><th></th></tr></thead>
+<tbody>
+{% for route in routes %}
+<tr class="border-b">
+<td class="py-2 font-bold">{{ route.start_place.name }}</td><td>{{ route.finish_place.name }}</td><td>{{ route.km }}</td><td>лето {{ route.summer_factor }} · зима {{ route.winter_factor }}</td><td><span class="bg-yellow-100 border border-yellow-600 rounded px-2 py-0.5">{{ route.danger }}</span></td>
+<td>{% if user %}<form class="delete-form" method="post" action="/delete/{{ route.id }}"><button class="text-red-700 underline">удалить</button></form>{% endif %}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+</section>
+
+{% if user %}
+<section class="space-y-4">
+<div class="bg-white rounded-2xl shadow p-5">
+<h3 class="font-black mb-3">Добавить место на карту</h3>
+<form method="post" action="/add-place" class="grid grid-cols-2 gap-2">
+<input name="name" class="field" placeholder="Название" required>
+<input name="kind" class="field" placeholder="Тип места">
+<input name="lat" class="field" placeholder="Широта" required>
+<input name="lon" class="field" placeholder="Долгота" required>
+<button class="col-span-2 bg-green-800 text-white py-2 rounded font-bold">Добавить место</button>
+</form>
+</div>
+<div class="bg-white rounded-2xl shadow p-5">
+<h3 class="font-black mb-3">Добавить дорогу</h3>
+<form method="post" action="/add" class="grid grid-cols-2 gap-2">
+<select name="start_id" class="field">
+{% for place in places %}<option value="{{ place.id }}">{{ place.name }}</option>{% endfor %}
+</select>
+<select name="finish_id" class="field">
+{% for place in places %}<option value="{{ place.id }}">{{ place.name }}</option>{% endfor %}
+</select>
+<input name="km" class="field" placeholder="Км" required>
+<input name="danger" class="field" placeholder="Опасности">
+<input name="summer_factor" class="field" value="1.0">
+<input name="winter_factor" class="field" value="1.5">
+<button class="col-span-2 bg-green-800 text-white py-2 rounded font-bold">Добавить дорогу</button>
+</form>
+</div>
+</section>
+{% else %}
+<div class="bg-yellow-100 border border-yellow-600 rounded-2xl p-5 h-fit"><strong>Вход для команды:</strong> после авторизации можно добавлять места, дороги и сохранять маршруты.</div>
+{% endif %}
+</div>
+</main>
+
+<script src="{{ url_for('static', filename='vendor/leaflet.js') }}"></script>
+<script>
+window.placesData = {{ places_data|tojson }};
+window.routePath = {{ route_path|tojson }};
+</script>
+<script src="{{ url_for('static', filename='map.js') }}"></script>
+<script src="{{ url_for('static', filename='script.js') }}"></script>
+</body>
+</html>
+
+
+======================================================================
+ФАЙЛ: webapp\static\style.css
+======================================================================
+body {
+  font-family: Arial, sans-serif;
+}
+
+.delete-form {
+  display: inline;
+}
+
+.field {
+  border: 1px solid rgb(22, 101, 52);
+  border-radius: 6px;
+  padding: 8px 10px;
+  background: white;
+  width: 100%;
+}
+
+#map {
+  height: 420px;
+  border-radius: 12px;
+  border: 2px solid rgb(22, 101, 52);
+}
+
+[x-cloak] {
+  display: none !important;
+}
+
+
+======================================================================
+ФАЙЛ: webapp\static\script.js
+======================================================================
+var form = document.getElementById("route-form");
+var start = document.getElementById("start-select");
+var finish = document.getElementById("finish-select");
+var warning = document.getElementById("route-warning");
+
+if (form && start && finish && warning) {
+  form.addEventListener("submit", function (event) {
+    if (start.value === finish.value) {
+      warning.textContent = "Начальная и конечная точки совпадают.";
+      event.preventDefault();
+    }
+  });
+}
+
+document.querySelectorAll(".delete-form").forEach(function (item) {
+  item.addEventListener("submit", function (event) {
+    if (!confirm("Удалить запись?")) {
+      event.preventDefault();
+    }
+  });
+});
+
+
+======================================================================
+ФАЙЛ: webapp\static\map.js
+======================================================================
+if (typeof L !== "undefined") {
+  var map = L.map("map").setView([63.5, 54], 5);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    attribution: "OpenStreetMap"
+  }).addTo(map);
+
+  window.placesData.forEach(function (place) {
+    L.marker([place.lat, place.lon]).addTo(map).bindPopup(place.name + "<br>" + place.kind);
+  });
+
+  if (window.routePath && window.routePath.length > 1) {
+    L.polyline(window.routePath, { color: "red", weight: 5 }).addTo(map);
+  }
+}
+
+
+======================================================================
+ФАЙЛ: run.bat
+======================================================================
+@echo off
+title КомиТропа
+cd /d "%~dp0"
+python -m pip install -r requirements.txt
+python app.py
+pause
+
+
+======================================================================
+ФАЙЛ: requirements.txt
+======================================================================
+Flask==3.1.3
+Flask-SQLAlchemy==3.1.1
+

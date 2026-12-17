@@ -85,7 +85,7 @@ def change_status(point_id):
         return denied
     status = request.form.get("status", "Новая")
     if status in ["Новая", "В работе", "Убрано"]:
-        point = Point.query.get(point_id)
+        point = db.session.get(Point, point_id)
         if point:
             point.status = status
             db.session.commit()
@@ -97,7 +97,7 @@ def delete_point(point_id):
     denied = require_login()
     if denied:
         return denied
-    point = Point.query.get(point_id)
+    point = db.session.get(Point, point_id)
     if point:
         db.session.delete(point)
         db.session.commit()

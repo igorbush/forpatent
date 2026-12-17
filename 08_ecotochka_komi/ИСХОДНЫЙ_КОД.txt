@@ -1,0 +1,525 @@
+Исходный текст программы «ЭкоТочка Коми»
+Номинация «Код будущего». Распечатка исходного текста для депонируемых материалов (Приложение №3 к Положению, до 70 страниц).
+Библиотеки в папке static/vendor в распечатку не входят: это сторонние библиотеки Tailwind CSS, Alpine.js, их копии приложены в архиве программы.
+
+======================================================================
+ФАЙЛ: app.py
+======================================================================
+import os
+
+from webapp import create_app
+
+app = create_app()
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", "5000"))
+    app.run(port=port, debug=True)
+
+
+======================================================================
+ФАЙЛ: webapp\__init__.py
+======================================================================
+import os
+
+from flask import Flask
+from .extensions import db
+from .seed import seed_data
+
+
+def create_app():
+    app = Flask(__name__)
+    app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "school-secret-key")
+    app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///data.db"
+    app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+
+    db.init_app(app)
+
+    from .auth import auth_bp
+    from .points import main_bp
+
+    app.register_blueprint(auth_bp)
+    app.register_blueprint(main_bp)
+
+    with app.app_context():
+        db.create_all()
+        seed_data()
+
+    return app
+
+
+======================================================================
+ФАЙЛ: webapp\auth.py
+======================================================================
+from flask import Blueprint, redirect, render_template, request, session, url_for
+from .extensions import db
+from .models import User
+
+auth_bp = Blueprint("auth", __name__)
+
+
+def current_user():
+    user_id = session.get("user_id")
+    if not user_id:
+        return None
+    return db.session.get(User, user_id)
+
+
+def require_login():
+    if "user_id" not in session:
+        return redirect(url_for("auth.login"))
+    return None
+
+
+@auth_bp.route("/register", methods=["GET", "POST"])
+def register():
+    error = ""
+    if request.method == "POST":
+        username = request.form.get("username", "").strip()
+        password = request.form.get("password", "")
+        if len(username) < 3:
+            error = "Логин должен быть не короче 3 символов."
+        elif len(password) < 4:
+            error = "Пароль должен быть не короче 4 символов."
+        else:
+            exists = User.query.filter_by(username=username).first()
+            if exists:
+                error = "Такой логин уже занят."
+            else:
+                user = User(username=username)
+                user.set_password(password)
+                db.session.add(user)
+                db.session.commit()
+                session["user_id"] = user.id
+                session["username"] = user.username
+                return redirect(url_for("main.index"))
+    return render_template("auth.html", mode="register", error=error, user=None)
+
+
+@auth_bp.route("/login", methods=["GET", "POST"])
+def login():
+    error = ""
+    if request.method == "POST":
+        username = request.form.get("username", "").strip()
+        password = request.form.get("password", "")
+        user = User.query.filter_by(username=username).first()
+        if user is None or not user.check_password(password):
+            error = "Неверный логин или пароль."
+        else:
+            session["user_id"] = user.id
+            session["username"] = user.username
+            return redirect(url_for("main.index"))
+    return render_template("auth.html", mode="login", error=error, user=None)
+
+
+@auth_bp.route("/logout")
+def logout():
+    session.clear()
+    return redirect(url_for("main.index"))
+
+
+======================================================================
+ФАЙЛ: webapp\extensions.py
+======================================================================
+from flask_sqlalchemy import SQLAlchemy
+
+db = SQLAlchemy()
+
+
+======================================================================
+ФАЙЛ: webapp\models.py
+======================================================================
+from werkzeug.security import check_password_hash, generate_password_hash
+from .extensions import db
+
+
+class User(db.Model):
+    __tablename__ = "users"
+
+    id = db.Column(db.Integer, primary_key=True)
+    username = db.Column(db.String(80), unique=True, nullable=False)
+    password_hash = db.Column(db.String(255), nullable=False)
+
+    def set_password(self, password):
+        self.password_hash = generate_password_hash(password)
+
+    def check_password(self, password):
+        return check_password_hash(self.password_hash, password)
+
+
+class Point(db.Model):
+    __tablename__ = "points"
+
+    id = db.Column(db.Integer, primary_key=True)
+    reporter_id = db.Column(db.Integer, db.ForeignKey("users.id"))
+    name = db.Column(db.String(200), nullable=False)
+    district = db.Column(db.String(160), nullable=False)
+    kind = db.Column(db.String(160), default="")
+    volume = db.Column(db.Integer, nullable=False, default=1)
+    lat = db.Column(db.String(40), default="")
+    lon = db.Column(db.String(40), default="")
+    status = db.Column(db.String(40), nullable=False, default="Новая")
+
+    reporter = db.relationship("User", foreign_keys=[reporter_id])
+
+
+======================================================================
+ФАЙЛ: webapp\points.py
+======================================================================
+from flask import Blueprint, redirect, render_template, request, url_for
+from .auth import current_user, require_login
+from .extensions import db
+from .models import Point
+
+main_bp = Blueprint("main", __name__)
+
+
+@main_bp.route("/")
+def index():
+    user = current_user()
+    district = request.args.get("district", "").strip()
+    query = Point.query.order_by(Point.id.desc())
+    if district:
+        query = query.filter(Point.district == district)
+    points = query.all()
+    all_points = Point.query.all()
+
+    counts = {}
+    for point in all_points:
+        if point.district in counts:
+            counts[point.district] = counts[point.district] + 1
+        else:
+            counts[point.district] = 1
+
+    max_count = 1
+    for count in counts.values():
+        if count > max_count:
+            max_count = count
+
+    rows = []
+    for name in counts:
+        label = "обычная точка"
+        if counts[name] >= 2:
+            label = "очаг загрязнения"
+        percent = round(counts[name] * 100 / max_count)
+        rows.append((name, counts[name], label, percent))
+    rows.sort(key=lambda row: row[1], reverse=True)
+
+    return render_template(
+        "index.html",
+        points=points,
+        rows=rows,
+        district=district,
+        total=len(all_points),
+        user=user,
+    )
+
+
+@main_bp.route("/add", methods=["POST"])
+def add_point():
+    denied = require_login()
+    if denied:
+        return denied
+    user = current_user()
+    name = request.form.get("name", "").strip()
+    district = request.form.get("district", "").strip()
+    kind = request.form.get("kind", "").strip()
+    lat = request.form.get("lat", "").strip()
+    lon = request.form.get("lon", "").strip()
+    try:
+        volume = int(request.form.get("volume", "1"))
+    except ValueError:
+        volume = 1
+    if name and district and volume > 0:
+        db.session.add(
+            Point(
+                reporter_id=user.id,
+                name=name,
+                district=district,
+                kind=kind,
+                volume=volume,
+                lat=lat,
+                lon=lon,
+            )
+        )
+        db.session.commit()
+    return redirect(url_for("main.index"))
+
+
+@main_bp.route("/status/<int:point_id>", methods=["POST"])
+def change_status(point_id):
+    denied = require_login()
+    if denied:
+        return denied
+    status = request.form.get("status", "Новая")
+    if status in ["Новая", "В работе", "Убрано"]:
+        point = db.session.get(Point, point_id)
+        if point:
+            point.status = status
+            db.session.commit()
+    return redirect(url_for("main.index"))
+
+
+@main_bp.route("/delete/<int:point_id>", methods=["POST"])
+def delete_point(point_id):
+    denied = require_login()
+    if denied:
+        return denied
+    point = db.session.get(Point, point_id)
+    if point:
+        db.session.delete(point)
+        db.session.commit()
+    return redirect(url_for("main.index"))
+
+
+======================================================================
+ФАЙЛ: webapp\seed.py
+======================================================================
+from .extensions import db
+from .models import Point, User
+
+
+def seed_data():
+    demo = User.query.filter_by(username="demo").first()
+    if demo is None:
+        demo = User(username="demo")
+        demo.set_password("demo1234")
+        db.session.add(demo)
+        db.session.commit()
+
+    if Point.query.count() == 0:
+        rows = [
+            Point(reporter_id=demo.id, name="Мусор у реки", district="Сыктывкар", kind="бытовые отходы", volume=5, lat="61.6500", lon="50.8000", status="Новая"),
+            Point(reporter_id=demo.id, name="Свалка у леса", district="Сыктывкар", kind="строительный мусор", volume=8, lat="61.6600", lon="50.8300", status="В работе"),
+            Point(reporter_id=demo.id, name="Мусор у дороги", district="Ухта", kind="бытовые отходы", volume=3, lat="63.5700", lon="53.7000", status="Новая"),
+            Point(reporter_id=demo.id, name="Старые шины", district="Ухта", kind="шины", volume=4, lat="63.5800", lon="53.7100", status="Новая"),
+            Point(reporter_id=demo.id, name="Мусор у озера", district="Воркута", kind="бытовые отходы", volume=6, lat="67.4700", lon="64.0000", status="Убрано"),
+        ]
+        db.session.add_all(rows)
+        db.session.commit()
+
+
+======================================================================
+ФАЙЛ: webapp\templates\auth.html
+======================================================================
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>{% if mode == "register" %}Регистрация{% else %}Вход{% endif %} — ЭкоТочка Коми</title>
+<script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
+<script defer src="{{ url_for('static', filename='vendor/alpine.js') }}"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="min-h-screen bg-gradient-to-b from-lime-100 via-emerald-50 to-white text-stone-800">
+<header class="px-4 py-4 max-w-6xl mx-auto flex justify-between items-center">
+<a href="/" class="text-2xl font-black text-emerald-900">ЭкоТочка Коми</a>
+<span class="text-3xl">🌿</span>
+</header>
+<main class="max-w-md mx-auto p-4 mt-6">
+<div class="bg-white border-b-8 border-emerald-600 rounded-2xl shadow-xl p-6">
+<h1 class="text-2xl font-black text-emerald-950">{% if mode == "register" %}Стать эковолонтёром{% else %}Вход волонтёра{% endif %}</h1>
+{% if error %}<div class="bg-red-100 border border-red-600 text-red-800 rounded p-3 my-4">{{ error }}</div>{% endif %}
+<form method="post" class="space-y-4">
+<label class="block font-bold">Логин<input name="username" class="field mt-1" required></label>
+<label class="block font-bold">Пароль<input name="password" type="password" class="field mt-1" required></label>
+<button class="w-full bg-emerald-700 hover:bg-emerald-600 text-white font-black py-2.5 rounded-xl">{% if mode == "register" %}Создать аккаунт{% else %}Войти{% endif %}</button>
+</form>
+{% if mode == "register" %}
+<p class="mt-4">Уже волонтёр? <a class="underline text-emerald-800" href="/login">Войти</a></p>
+{% else %}
+<p class="mt-4">Хотите помогать? <a class="underline text-emerald-800" href="/register">Регистрация</a></p>
+<p class="text-sm text-stone-500 mt-2">Демо: demo / demo1234</p>
+{% endif %}
+</div>
+</main>
+</body>
+</html>
+
+
+======================================================================
+ФАЙЛ: webapp\templates\index.html
+======================================================================
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>ЭкоТочка Коми — эко-дашборд</title>
+<script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
+<script defer src="{{ url_for('static', filename='vendor/alpine.js') }}"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="bg-gradient-to-b from-lime-100 via-emerald-50 to-white min-h-screen text-stone-800">
+<header class="sticky top-0 z-40 bg-white/80 backdrop-blur border-b border-emerald-200" x-data="{open:false}">
+<div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
+<a href="/" class="text-2xl font-black text-emerald-900">🌿 ЭкоТочка Коми</a>
+<div class="hidden md:flex items-center gap-3">
+{% if user %}
+<span class="bg-emerald-700 text-white px-3 py-1 rounded-full font-bold text-sm">{{ user.username }}</span>
+<a href="/logout" class="underline">Выйти</a>
+{% else %}
+<a href="/login" class="underline">Вход</a>
+<a href="/register" class="bg-emerald-700 text-white px-4 py-1.5 rounded-full font-bold">Стать волонтёром</a>
+{% endif %}
+</div>
+<button class="md:hidden underline" @click="open = !open">Меню</button>
+</div>
+<div x-show="open" class="md:hidden px-4 pb-3 space-y-2">
+{% if user %}<p>{{ user.username }}</p><a class="block underline" href="/logout">Выйти</a>
+{% else %}<a class="block underline" href="/login">Вход</a><a class="block underline" href="/register">Регистрация</a>{% endif %}
+</div>
+</header>
+
+<main class="max-w-6xl mx-auto p-4 space-y-6">
+<section class="grid lg:grid-cols-[1fr,320px] gap-5">
+<div class="bg-emerald-900 text-white rounded-3xl p-6 shadow-xl relative overflow-hidden">
+<div class="absolute -right-8 -top-8 text-[160px] opacity-10 select-none">🌿</div>
+<p class="uppercase tracking-widest text-lime-300 text-sm font-bold relative">Чистый Север начинается с одной точки</p>
+<h1 class="text-4xl font-black mt-2 relative">Карта мусора по районам Коми</h1>
+<p class="text-emerald-100 mt-3 relative">Район с двумя и более точками автоматически становится очагом загрязнения в правом дашборде.</p>
+</div>
+<div class="bg-white border-2 border-emerald-700 rounded-3xl p-5 shadow-xl text-center">
+<div class="text-6xl font-black text-emerald-800">{{ total }}</div>
+<p class="font-bold">точек сейчас в реестре</p>
+<p class="text-sm text-stone-500 mt-1">статусы скоро обновит команда после входа</p>
+</div>
+</section>
+
+<section class="grid lg:grid-cols-[360px,1fr] gap-5 items-start">
+<div class="bg-white rounded-3xl shadow-xl p-5 border border-emerald-200">
+<h2 class="text-xl font-black text-emerald-950 mb-4">Очаги по районам</h2>
+<div class="space-y-4">
+{% for name, count, label, percent in rows %}
+<div>
+<div class="flex justify-between items-center">
+<strong>{{ name }}</strong>
+<span class="text-xs font-bold px-2 py-0.5 rounded-full {% if label == 'очаг загрязнения' %}bg-red-600 text-white{% else %}bg-emerald-100 text-emerald-800 border border-emerald-600{% endif %}">{{ label }} · {{ count }}</span>
+</div>
+<div class="h-4 bg-emerald-100 rounded-full mt-1 overflow-hidden"><div class="h-4 bg-gradient-to-r from-emerald-600 to-lime-500 rounded-full" style="width: {{ percent }}%;"></div></div>
+</div>
+{% endfor %}
+</div>
+<form method="get" class="mt-6 flex gap-2">
+<input name="district" id="district-input" class="field" placeholder="Фильтр по району" value="{{ district }}">
+<button class="bg-emerald-700 text-white px-4 rounded-lg font-bold">OK</button>
+</form>
+{% if district %}<a href="/" class="underline text-emerald-800 text-sm">Сбросить фильтр</a>{% endif %}
+</div>
+
+<div class="space-y-3">
+{% for point in points %}
+<article class="bg-white rounded-2xl shadow border-l-8 {% if point.status == 'Убрано' %}border-emerald-600{% elif point.status == 'В работе' %}border-amber-500{% else %}border-red-500{% endif %} p-4">
+<div class="flex flex-wrap justify-between gap-2">
+<h3 class="font-black text-lg">{{ point.name }}</h3>
+<span class="text-sm font-bold bg-stone-100 border rounded px-2 py-0.5">{{ point.status }}</span>
+</div>
+<div class="flex flex-wrap gap-2 mt-2 text-sm">
+<span class="bg-emerald-100 rounded-full px-2 py-0.5">{{ point.district }}</span>
+<span class="bg-stone-100 rounded-full px-2 py-0.5">{{ point.kind }}</span>
+<span class="bg-stone-100 rounded-full px-2 py-0.5">объём {{ point.volume }}</span>
+<span class="text-stone-500">{{ point.lat }}, {{ point.lon }}</span>
+</div>
+<p class="text-sm text-stone-500 mt-1">Добавил: {{ point.reporter.username if point.reporter else "—" }}</p>
+{% if user %}
+<div class="flex flex-wrap gap-2 mt-3 items-center">
+<form method="post" action="/status/{{ point.id }}" class="flex gap-1">
+<select name="status" class="field !w-auto !py-1">
+<option {% if point.status == "Новая" %}selected{% endif %}>Новая</option>
+<option {% if point.status == "В работе" %}selected{% endif %}>В работе</option>
+<option {% if point.status == "Убрано" %}selected{% endif %}>Убрано</option>
+</select>
+<button class="bg-emerald-700 text-white px-3 rounded font-bold">Сохранить</button>
+</form>
+<form class="delete-form" method="post" action="/delete/{{ point.id }}"><button class="text-red-700 underline font-bold">Удалить</button></form>
+</div>
+{% endif %}
+</article>
+{% endfor %}
+</div>
+</section>
+
+{% if user %}
+<section class="bg-white border-2 border-emerald-700 rounded-3xl shadow-xl p-5">
+<h2 class="text-xl font-black mb-3">🌿 Сообщить о новой точке</h2>
+<form method="post" action="/add" class="grid md:grid-cols-4 gap-3">
+<input name="name" class="field" placeholder="Название точки" required>
+<input name="district" class="field" placeholder="Район" required>
+<input name="kind" class="field" placeholder="Тип мусора">
+<input name="volume" type="number" min="1" value="1" class="field">
+<input name="lat" class="field" placeholder="Широта">
+<input name="lon" class="field" placeholder="Долгота">
+<button class="md:col-span-2 bg-emerald-700 hover:bg-emerald-600 text-white font-black py-2 rounded-xl">Добавить точку</button>
+</form>
+</section>
+{% else %}
+<div class="bg-yellow-50 border-2 border-dashed border-emerald-700 rounded-3xl p-5 text-center">
+<strong>Хотите помогать?</strong> <a class="underline font-bold text-emerald-800" href="/register">Зарегистрируйтесь волонтёром</a>, чтобы добавлять точки.
+</div>
+{% endif %}
+</main>
+
+<script src="{{ url_for('static', filename='script.js') }}"></script>
+</body>
+</html>
+
+
+======================================================================
+ФАЙЛ: webapp\static\style.css
+======================================================================
+body {
+  font-family: Arial, sans-serif;
+}
+
+.delete-form {
+  display: inline;
+}
+
+.field {
+  border: 1px solid rgb(22, 101, 52);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: white;
+  width: 100%;
+}
+
+[x-cloak] {
+  display: none !important;
+}
+
+
+======================================================================
+ФАЙЛ: webapp\static\script.js
+======================================================================
+var district = document.getElementById("district-input");
+
+if (district) {
+  district.addEventListener("change", function () {
+    district.form.submit();
+  });
+}
+
+document.querySelectorAll(".delete-form").forEach(function (form) {
+  form.addEventListener("submit", function (event) {
+    if (!confirm("Удалить точку?")) {
+      event.preventDefault();
+    }
+  });
+});
+
+
+======================================================================
+ФАЙЛ: run.bat
+======================================================================
+@echo off
+title ЭкоТочка Коми
+cd /d "%~dp0"
+python -m pip install -r requirements.txt
+python app.py
+pause
+
+
+======================================================================
+ФАЙЛ: requirements.txt
+======================================================================
+Flask==3.1.3
+Flask-SQLAlchemy==3.1.1
+

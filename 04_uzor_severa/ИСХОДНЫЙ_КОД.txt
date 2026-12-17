@@ -1,0 +1,604 @@
+Исходный текст программы «Узор Севера»
+Номинация «Код будущего». Распечатка исходного текста для депонируемых материалов (Приложение №3 к Положению, до 70 страниц).
+Библиотеки в папке static/vendor в распечатку не входят: это сторонние библиотеки Tailwind CSS, Alpine.js, их копии приложены в архиве программы.
+
+======================================================================
+ФАЙЛ: app.py
+======================================================================
+import os
+
+from webapp import create_app
+
+app = create_app()
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", "5000"))
+    app.run(port=port, debug=True)
+
+
+======================================================================
+ФАЙЛ: webapp\__init__.py
+======================================================================
+import os
+
+from flask import Flask
+from .extensions import db
+from .seed import seed_data
+
+
+def create_app():
+    app = Flask(__name__)
+    app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "school-secret-key")
+    app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///data.db"
+    app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+
+    db.init_app(app)
+
+    from .auth import auth_bp
+    from .patterns import main_bp
+
+    app.register_blueprint(auth_bp)
+    app.register_blueprint(main_bp)
+
+    with app.app_context():
+        db.create_all()
+        seed_data()
+
+    return app
+
+
+======================================================================
+ФАЙЛ: webapp\auth.py
+======================================================================
+from flask import Blueprint, redirect, render_template, request, session, url_for
+from .extensions import db
+from .models import User
+
+auth_bp = Blueprint("auth", __name__)
+
+
+def current_user():
+    user_id = session.get("user_id")
+    if not user_id:
+        return None
+    return db.session.get(User, user_id)
+
+
+def require_login():
+    if "user_id" not in session:
+        return redirect(url_for("auth.login"))
+    return None
+
+
+@auth_bp.route("/register", methods=["GET", "POST"])
+def register():
+    error = ""
+    if request.method == "POST":
+        username = request.form.get("username", "").strip()
+        password = request.form.get("password", "")
+        if len(username) < 3:
+            error = "Логин должен быть не короче 3 символов."
+        elif len(password) < 4:
+            error = "Пароль должен быть не короче 4 символов."
+        else:
+            exists = User.query.filter_by(username=username).first()
+            if exists:
+                error = "Такой логин уже занят."
+            else:
+                user = User(username=username)
+                user.set_password(password)
+                db.session.add(user)
+                db.session.commit()
+                session["user_id"] = user.id
+                session["username"] = user.username
+                return redirect(url_for("main.index"))
+    return render_template("auth.html", mode="register", error=error, user=None)
+
+
+@auth_bp.route("/login", methods=["GET", "POST"])
+def login():
+    error = ""
+    if request.method == "POST":
+        username = request.form.get("username", "").strip()
+        password = request.form.get("password", "")
+        user = User.query.filter_by(username=username).first()
+        if user is None or not user.check_password(password):
+            error = "Неверный логин или пароль."
+        else:
+            session["user_id"] = user.id
+            session["username"] = user.username
+            return redirect(url_for("main.index"))
+    return render_template("auth.html", mode="login", error=error, user=None)
+
+
+@auth_bp.route("/logout")
+def logout():
+    session.clear()
+    return redirect(url_for("main.index"))
+
+
+======================================================================
+ФАЙЛ: webapp\extensions.py
+======================================================================
+from flask_sqlalchemy import SQLAlchemy
+
+db = SQLAlchemy()
+
+
+======================================================================
+ФАЙЛ: webapp\models.py
+======================================================================
+from werkzeug.security import check_password_hash, generate_password_hash
+from .extensions import db
+
+
+class User(db.Model):
+    __tablename__ = "users"
+
+    id = db.Column(db.Integer, primary_key=True)
+    username = db.Column(db.String(80), unique=True, nullable=False)
+    password_hash = db.Column(db.String(255), nullable=False)
+
+    def set_password(self, password):
+        self.password_hash = generate_password_hash(password)
+
+    def check_password(self, password):
+        return check_password_hash(self.password_hash, password)
+
+
+class Symbol(db.Model):
+    __tablename__ = "symbols"
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(120), nullable=False)
+    picture = db.Column(db.String(10), nullable=False)
+    meaning = db.Column(db.String(255), nullable=False)
+    district = db.Column(db.String(120), default="")
+
+
+class Pattern(db.Model):
+    __tablename__ = "patterns"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
+    title = db.Column(db.String(160), nullable=False)
+    symbol_name = db.Column(db.String(120), nullable=False)
+    pattern_text = db.Column(db.Text, nullable=False)
+    created = db.Column(db.DateTime, server_default=db.func.now())
+
+
+======================================================================
+ФАЙЛ: webapp\patterns.py
+======================================================================
+from flask import Blueprint, redirect, render_template, request, session, url_for
+from .auth import current_user, require_login
+from .extensions import db
+from .models import Pattern, Symbol
+
+main_bp = Blueprint("main", __name__)
+
+
+def make_pattern(main_picture, second_picture, rows):
+    lines = []
+    for row in range(rows):
+        line = main_picture * 2 + " "
+        for col in range(8):
+            if (row + col) % 2 == 0:
+                line = line + main_picture + second_picture
+            else:
+                line = line + second_picture + main_picture
+        line = line + " " + main_picture * 2
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def second_picture_for(selected):
+    river = Symbol.query.filter_by(name="Река").first()
+    if river and selected and selected.name != "Река":
+        return river.picture
+    return "·"
+
+
+@main_bp.route("/")
+def index():
+    user = current_user()
+    symbols = Symbol.query.order_by(Symbol.name).all()
+    patterns = []
+    if user:
+        patterns = Pattern.query.filter_by(user_id=user.id).order_by(Pattern.id.desc()).all()
+
+    symbol_id = request.args.get("symbol_id", type=int)
+    selected = None
+    if symbol_id:
+        selected = db.session.get(Symbol, symbol_id)
+    if selected is None and symbols:
+        selected = symbols[0]
+
+    try:
+        rows = int(request.args.get("rows", "5"))
+    except ValueError:
+        rows = 5
+    if rows < 3:
+        rows = 3
+    if rows > 9:
+        rows = 9
+
+    pattern = ""
+    if selected:
+        pattern = make_pattern(selected.picture, second_picture_for(selected), rows)
+
+    return render_template(
+        "index.html",
+        symbols=symbols,
+        patterns=patterns,
+        selected=selected,
+        pattern=pattern,
+        rows=rows,
+        user=user,
+    )
+
+
+@main_bp.route("/save", methods=["POST"])
+def save_pattern():
+    denied = require_login()
+    if denied:
+        return denied
+    title = request.form.get("title", "").strip()
+    symbol_id = request.form.get("symbol_id", type=int)
+    try:
+        rows = int(request.form.get("rows", "5"))
+    except ValueError:
+        rows = 5
+    if rows < 3:
+        rows = 3
+    if rows > 9:
+        rows = 9
+
+    symbol = db.session.get(Symbol, symbol_id) if symbol_id else None
+    if symbol and title:
+        pattern = make_pattern(symbol.picture, second_picture_for(symbol), rows)
+        db.session.add(
+            Pattern(
+                user_id=session["user_id"],
+                title=title,
+                symbol_name=symbol.name,
+                pattern_text=pattern,
+            )
+        )
+        db.session.commit()
+    return redirect(url_for("main.index"))
+
+
+@main_bp.route("/add-symbol", methods=["POST"])
+def add_symbol():
+    denied = require_login()
+    if denied:
+        return denied
+    name = request.form.get("name", "").strip()
+    picture = request.form.get("picture", "").strip()
+    meaning = request.form.get("meaning", "").strip()
+    district = request.form.get("district", "").strip()
+    if name and picture and meaning:
+        db.session.add(Symbol(name=name, picture=picture[0], meaning=meaning, district=district))
+        db.session.commit()
+    return redirect(url_for("main.index"))
+
+
+@main_bp.route("/delete-pattern/<int:pattern_id>", methods=["POST"])
+def delete_pattern(pattern_id):
+    denied = require_login()
+    if denied:
+        return denied
+    pattern = Pattern.query.filter_by(id=pattern_id, user_id=session["user_id"]).first()
+    if pattern:
+        db.session.delete(pattern)
+        db.session.commit()
+    return redirect(url_for("main.index"))
+
+
+======================================================================
+ФАЙЛ: webapp\seed.py
+======================================================================
+from .extensions import db
+from .models import Symbol, User
+
+
+def seed_data():
+    if not User.query.filter_by(username="demo").first():
+        demo = User(username="demo")
+        demo.set_password("demo1234")
+        db.session.add(demo)
+        db.session.commit()
+
+    if Symbol.query.count() == 0:
+        symbols = [
+            Symbol(name="Солнце", picture="◉", meaning="свет и тепло", district="общий"),
+            Symbol(name="Река", picture="≋", meaning="вода и путь", district="общий"),
+            Symbol(name="Гора", picture="▲", meaning="земля и защита", district="север"),
+            Symbol(name="Ромб", picture="◆", meaning="плодородие", district="юг"),
+            Symbol(name="Звезда", picture="✻", meaning="небо", district="север"),
+            Symbol(name="Дерево", picture="♣", meaning="лес и жизнь", district="общий"),
+        ]
+        db.session.add_all(symbols)
+        db.session.commit()
+
+
+======================================================================
+ФАЙЛ: webapp\templates\auth.html
+======================================================================
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>{% if mode == "register" %}Запись в книгу мастеров{% else %}Вход в мастерскую{% endif %} — Узор Севера</title>
+<script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
+<script defer src="{{ url_for('static', filename='vendor/alpine.js') }}"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="bg-[#fff7e8] min-h-screen text-stone-800">
+<div class="folk-strip"></div>
+<header class="px-4 py-4 text-center">
+<a href="/" class="text-3xl font-bold text-orange-800">Узор Севера</a>
+<p class="text-sm text-stone-600">мастерская орнаментов</p>
+</header>
+<main class="max-w-md mx-auto p-4">
+<div class="pattern-frame shadow-xl">
+<h1 class="text-2xl font-bold text-orange-900 text-center mb-4">{% if mode == "register" %}Запись в книгу мастеров{% else %}Вход в мастерскую{% endif %}</h1>
+{% if error %}<div class="bg-red-100 border border-red-700 text-red-800 rounded p-3 mb-4">{{ error }}</div>{% endif %}
+<form method="post" class="space-y-4">
+<label class="block">Имя мастера (логин)<input name="username" class="field mt-1" required></label>
+<label class="block">Пароль<input name="password" type="password" class="field mt-1" required></label>
+<button class="w-full bg-orange-700 hover:bg-orange-600 text-white font-bold py-2 rounded">{% if mode == "register" %}Создать аккаунт{% else %}Войти{% endif %}</button>
+</form>
+{% if mode == "register" %}
+<p class="mt-4 text-center">Уже мастер? <a class="underline text-orange-800" href="/login">Войти</a></p>
+{% else %}
+<p class="mt-4 text-center">Нет аккаунта? <a class="underline text-orange-800" href="/register">Записаться</a></p>
+<p class="text-sm text-stone-500 mt-2 text-center">Демо: demo / demo1234</p>
+{% endif %}
+</div>
+</main>
+<div class="folk-strip mt-10"></div>
+</body>
+</html>
+
+
+======================================================================
+ФАЙЛ: webapp\templates\index.html
+======================================================================
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Узор Севера — мастерская орнаментов</title>
+<script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
+<script defer src="{{ url_for('static', filename='vendor/alpine.js') }}"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="bg-[#fff7e8] min-h-screen text-stone-800">
+<div class="folk-strip"></div>
+<header class="sticky top-0 z-40 bg-[#fff7e8]/95 border-b border-orange-800" x-data="{open:false}">
+<div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
+<a href="/" class="text-2xl font-bold text-orange-800">Узор Севера</a>
+<div class="hidden md:flex items-center gap-4">
+{% if user %}
+<span class="bg-orange-700 text-white px-3 py-1 rounded-full text-sm">мастер: {{ user.username }}</span>
+<a href="/logout" class="underline">Выйти</a>
+{% else %}
+<a href="/login" class="underline">Вход</a>
+<a href="/register" class="bg-orange-700 text-white px-4 py-1.5 rounded-full">Регистрация</a>
+{% endif %}
+</div>
+<button class="md:hidden underline" @click="open = !open">Меню</button>
+</div>
+<div x-show="open" class="md:hidden px-4 pb-3 space-y-2">
+{% if user %}<p>{{ user.username }}</p><a class="block underline" href="/logout">Выйти</a>
+{% else %}<a class="block underline" href="/login">Вход</a><a class="block underline" href="/register">Регистрация</a>{% endif %}
+</div>
+</header>
+
+<main class="max-w-6xl mx-auto p-4 space-y-8">
+<section class="grid lg:grid-cols-2 gap-6 items-center pt-4">
+<div>
+<p class="uppercase tracking-[0.3em] text-orange-700 text-sm font-bold">Ткань · дерево · вышивка</p>
+<h1 class="text-5xl md:text-6xl font-bold leading-tight text-stone-900 mt-2">Собери узор<br><span class="text-orange-700">по правилам предков</span></h1>
+<p class="mt-4 text-lg text-stone-600">Выбери символ и высоту полотна. Мастерская соединит главный знак с рекой и покажет готовый раппорт. Сохранение доступно после входа.</p>
+<form method="get" class="mt-5 grid sm:grid-cols-3 gap-3">
+<label class="block text-sm font-bold">Символ
+<select name="symbol_id" id="symbol-select" class="field mt-1">
+{% for symbol in symbols %}
+<option value="{{ symbol.id }}" data-picture="{{ symbol.picture }}" {% if selected and symbol.id == selected.id %}selected{% endif %}>{{ symbol.name }} {{ symbol.picture }}</option>
+{% endfor %}
+</select></label>
+<label class="block text-sm font-bold">Строк полотна
+<input id="rows-input" name="rows" type="number" min="3" max="9" value="{{ rows }}" class="field mt-1"></label>
+<button class="self-end bg-orange-700 hover:bg-orange-600 text-white font-bold py-2.5 rounded">Ткать узор</button>
+</form>
+</div>
+<div>
+<div class="pattern-frame shadow-xl">
+{% if selected %}
+<div class="flex justify-between items-center mb-2">
+<strong class="text-orange-900 text-xl">{{ selected.name }} {{ selected.picture }}</strong>
+<span class="text-sm bg-orange-100 border border-orange-700 rounded px-2">{{ selected.district }}</span>
+</div>
+<p class="italic text-stone-600 mb-2">Значение: {{ selected.meaning }}</p>
+<pre id="preview">{{ pattern }}</pre>
+{% endif %}
+</div>
+</div>
+</section>
+
+<section>
+<div class="flex items-end justify-between mb-3">
+<h2 class="text-3xl font-bold">Знаки и их смысл</h2>
+<span class="hidden md:block text-stone-500">нажмите на знак, чтобы выбрать</span>
+</div>
+<div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+{% for symbol in symbols %}
+<a href="/?symbol_id={{ symbol.id }}" class="bg-white border-2 {% if selected and symbol.id == selected.id %}border-orange-700{% else %}border-stone-300{% endif %} rounded p-5 text-center shadow hover:-translate-y-1 transition">
+<div class="text-6xl text-orange-700">{{ symbol.picture }}</div>
+<h3 class="text-xl font-bold mt-2">{{ symbol.name }}</h3>
+<p class="text-stone-600">{{ symbol.meaning }}</p>
+<span class="inline-block mt-2 bg-amber-100 border border-amber-700 rounded px-2 py-0.5 text-sm">{{ symbol.district }}</span>
+</a>
+{% endfor %}
+</div>
+</section>
+
+{% if user %}
+<section class="grid lg:grid-cols-2 gap-5">
+<div class="bg-white border border-orange-800 rounded p-5 shadow">
+<h2 class="text-2xl font-bold mb-3">Сохранить свой узор</h2>
+<form method="post" action="/save" class="grid gap-3">
+<input name="title" class="field" placeholder="Название узора" required>
+<select name="symbol_id" class="field">
+{% for symbol in symbols %}<option value="{{ symbol.id }}" {% if selected and symbol.id == selected.id %}selected{% endif %}>{{ symbol.name }}</option>{% endfor %}
+</select>
+<input name="rows" type="number" min="3" max="9" value="{{ rows }}" class="field">
+<button class="bg-orange-700 text-white font-bold py-2 rounded">Сохранить в мою коллекцию</button>
+</form>
+</div>
+<div class="bg-white border border-orange-800 rounded p-5 shadow">
+<h2 class="text-2xl font-bold mb-3">Принести новый знак</h2>
+<form method="post" action="/add-symbol" class="grid gap-3">
+<input name="name" class="field" placeholder="Название знака" required>
+<input name="picture" class="field" placeholder="Один символ, например ★" maxlength="2" required>
+<input name="meaning" class="field" placeholder="Значение" required>
+<input name="district" class="field" placeholder="Район">
+<button class="bg-stone-800 text-white font-bold py-2 rounded">Добавить знак</button>
+</form>
+</div>
+</section>
+
+{% if patterns %}
+<section>
+<h2 class="text-3xl font-bold mb-3">Моя коллекция · {{ patterns|length }}</h2>
+<div class="grid md:grid-cols-2 gap-4">
+{% for item in patterns %}
+<div class="pattern-frame shadow">
+<div class="flex justify-between items-center mb-2">
+<strong>{{ item.title }}</strong><span class="bg-white border border-orange-700 rounded px-2 text-sm">{{ item.symbol_name }}</span>
+</div>
+<pre>{{ item.pattern_text }}</pre>
+<form class="delete-form mt-2" method="post" action="/delete-pattern/{{ item.id }}"><button class="text-red-700 underline">Удалить из коллекции</button></form>
+</div>
+{% endfor %}
+</div>
+</section>
+{% endif %}
+{% else %}
+<div class="bg-amber-100 border-2 border-dashed border-orange-700 rounded p-5 text-center">
+<strong>Коллекция мастера доступна после входа.</strong><br>
+<a class="underline text-orange-800 font-bold" href="/login">Войти</a> или <a class="underline text-orange-800 font-bold" href="/register">зарегистрироваться</a>
+</div>
+{% endif %}
+</main>
+<div class="folk-strip mt-8"></div>
+
+<script src="{{ url_for('static', filename='script.js') }}"></script>
+</body>
+</html>
+
+
+======================================================================
+ФАЙЛ: webapp\static\style.css
+======================================================================
+body {
+  font-family: Georgia, serif;
+}
+
+.delete-form {
+  display: inline;
+}
+
+.field {
+  border: 2px solid rgb(154, 52, 18);
+  border-radius: 4px;
+  padding: 8px 10px;
+  background: white;
+  width: 100%;
+}
+
+.folk-strip {
+  background: repeating-linear-gradient(90deg, rgb(194, 65, 12) 0 18px, rgb(250, 204, 21) 18px 28px, rgb(63, 98, 18) 28px 46px, rgb(255, 247, 232) 46px 56px);
+  height: 14px;
+}
+
+.pattern-frame {
+  background: rgb(255, 247, 232);
+  border: 6px double rgb(154, 52, 18);
+  padding: 16px;
+  overflow-x: auto;
+  font-size: 20px;
+  line-height: 1.35;
+}
+
+
+======================================================================
+ФАЙЛ: webapp\static\script.js
+======================================================================
+var select = document.getElementById("symbol-select");
+var preview = document.getElementById("preview");
+var rowsInput = document.getElementById("rows-input");
+
+if (select && preview) {
+  function redraw() {
+    var option = select.options[select.selectedIndex];
+    var picture = option.dataset.picture;
+    var count = 5;
+    if (rowsInput) {
+      count = Number(rowsInput.value) || 5;
+      if (count < 3) {
+        count = 3;
+      }
+      if (count > 9) {
+        count = 9;
+      }
+    }
+    var lines = [];
+    for (var row = 0; row < count; row++) {
+      var line = picture + picture + " ";
+      for (var col = 0; col < 8; col++) {
+        if ((row + col) % 2 === 0) {
+          line = line + picture + "≋";
+        } else {
+          line = line + "≋" + picture;
+        }
+      }
+      lines.push(line + " " + picture + picture);
+    }
+    preview.textContent = lines.join("\n");
+  }
+  select.addEventListener("change", redraw);
+  if (rowsInput) {
+    rowsInput.addEventListener("input", redraw);
+  }
+}
+
+document.querySelectorAll(".delete-form").forEach(function (form) {
+  form.addEventListener("submit", function (event) {
+    if (!confirm("Удалить сохранённый узор?")) {
+      event.preventDefault();
+    }
+  });
+});
+
+
+======================================================================
+ФАЙЛ: run.bat
+======================================================================
+@echo off
+title Узор Севера
+cd /d "%~dp0"
+python -m pip install -r requirements.txt
+python app.py
+pause
+
+
+======================================================================
+ФАЙЛ: requirements.txt
+======================================================================
+Flask==3.1.3
+Flask-SQLAlchemy==3.1.1
+

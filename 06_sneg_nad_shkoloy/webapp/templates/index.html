@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <title>СнегНадШколой — предупреждающая доска</title>
-<script src="https://cdn.tailwindcss.com"></script>
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+<script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='vendor/leaflet.css') }}">
+<script defer src="{{ url_for('static', filename='vendor/alpine.js') }}"></script>
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body class="bg-stone-100 min-h-screen text-stone-900">
@@ -105,7 +105,7 @@
 </main>
 <div class="hazard-strip mt-6"></div>
 
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="{{ url_for('static', filename='vendor/leaflet.js') }}"></script>
 <script>
 window.hazardsData = {{ hazards_data|tojson }};
 </script>

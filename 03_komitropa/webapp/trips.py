@@ -133,7 +133,7 @@ def add_place():
         lon = float(request.form.get("lon", "0"))
     except ValueError:
         return redirect(url_for("main.index"))
-    if name and not Place.query.filter_by(name=name).first():
+    if name and -90 <= lat <= 90 and -180 <= lon <= 180 and not Place.query.filter_by(name=name).first():
         db.session.add(Place(name=name, lat=lat, lon=lon, kind=kind))
         db.session.commit()
     return redirect(url_for("main.index"))
@@ -153,7 +153,7 @@ def add_route():
         winter_factor = float(request.form.get("winter_factor", "1"))
     except ValueError:
         return redirect(url_for("main.index"))
-    if start_id and finish_id and start_id != finish_id and km > 0:
+    if start_id and finish_id and start_id != finish_id and km > 0 and summer_factor > 0 and winter_factor > 0:
         db.session.add(
             Route(
                 start_id=start_id,
@@ -173,7 +173,7 @@ def delete_route(route_id):
     denied = require_login()
     if denied:
         return denied
-    route = Route.query.get(route_id)
+    route = db.session.get(Route, route_id)
     if route:
         db.session.delete(route)
         db.session.commit()

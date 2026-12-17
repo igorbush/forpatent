@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <title>КиберГигиена 89 — неоновая викторина</title>
-<script src="https://cdn.tailwindcss.com"></script>
-<script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+<script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
+<script defer src="{{ url_for('static', filename='vendor/alpine.js') }}"></script>
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body class="bg-indigo-950 text-white min-h-screen" style="background-image: radial-gradient(circle at 15% 10%, rgb(109, 40, 217) 0, transparent 32%), radial-gradient(circle at 90% 20%, rgb(219, 39, 119) 0, transparent 28%), radial-gradient(circle at 50% 100%, rgb(8, 145, 178) 0, transparent 35%);">
@@ -46,11 +46,11 @@
 <section class="grid lg:grid-cols-[380px,1fr] gap-5">
 <div class="bg-indigo-900/80 border border-violet-500 rounded-3xl p-5 h-fit neon-card">
 <h2 class="text-xl font-black">🔐 Проверка пароля</h2>
-<input id="password-input" type="text" placeholder="Введите пароль для проверки" class="field mt-3">
+<input id="password-input" type="password" placeholder="Введите пароль для проверки" class="field mt-3">
 <div class="bar-bg"><div id="password-bar"></div></div>
 <p>Браузер: <span id="password-live" class="bg-violet-700 px-2 py-0.5 rounded font-bold">0 из 5</span></p>
-<form method="get" action="/check-password" class="mt-4 space-y-2">
-<input name="password" class="field" placeholder="Проверка на сервере" size="40">
+<form method="post" action="/check-password" class="mt-4 space-y-2">
+<input name="password" type="password" class="field" placeholder="Проверка на сервере" size="40">
 <button class="w-full bg-violet-600 hover:bg-violet-500 font-bold py-2 rounded-xl">Проверить на сервере</button>
 </form>
 {% if result %}<div class="mt-3 bg-cyan-900 border border-cyan-400 rounded p-3"><strong>{{ result.score }} из 5</strong> — {{ result.text }}</div>{% endif %}

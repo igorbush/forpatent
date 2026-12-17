@@ -47,7 +47,7 @@ def index():
 @main_bp.route("/plant/<int:plant_id>")
 def plant_page(plant_id):
     user = current_user()
-    plant = Plant.query.get(plant_id)
+    plant = db.session.get(Plant, plant_id)
     if plant is None:
         return redirect(url_for("main.index"))
     is_favorite = plant_id in favorite_ids(user)
@@ -59,7 +59,7 @@ def add_favorite(plant_id):
     denied = require_login()
     if denied:
         return denied
-    if Plant.query.get(plant_id):
+    if db.session.get(Plant, plant_id):
         exists = Favorite.query.filter_by(user_id=session["user_id"], plant_id=plant_id).first()
         if not exists:
             db.session.add(Favorite(user_id=session["user_id"], plant_id=plant_id))
@@ -102,7 +102,7 @@ def delete_plant(plant_id):
     denied = require_login()
     if denied:
         return denied
-    plant = Plant.query.get(plant_id)
+    plant = db.session.get(Plant, plant_id)
     if plant:
         Favorite.query.filter_by(plant_id=plant_id).delete()
         db.session.delete(plant)

@@ -1,0 +1,620 @@
+Исходный текст программы «Гербарий Севера»
+Номинация «Код будущего». Распечатка исходного текста для депонируемых материалов (Приложение №3 к Положению, до 70 страниц).
+Библиотеки в папке static/vendor в распечатку не входят: это сторонние библиотеки Tailwind CSS, Alpine.js, их копии приложены в архиве программы.
+
+======================================================================
+ФАЙЛ: app.py
+======================================================================
+import os
+
+from webapp import create_app
+
+app = create_app()
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", "5000"))
+    app.run(port=port, debug=True)
+
+
+======================================================================
+ФАЙЛ: webapp\__init__.py
+======================================================================
+import os
+
+from flask import Flask
+from .extensions import db
+from .seed import seed_data
+
+
+def create_app():
+    app = Flask(__name__)
+    app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "school-secret-key")
+    app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///data.db"
+    app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+
+    db.init_app(app)
+
+    from .auth import auth_bp
+    from .plants import main_bp
+
+    app.register_blueprint(auth_bp)
+    app.register_blueprint(main_bp)
+
+    with app.app_context():
+        db.create_all()
+        seed_data()
+
+    return app
+
+
+======================================================================
+ФАЙЛ: webapp\auth.py
+======================================================================
+from flask import Blueprint, redirect, render_template, request, session, url_for
+from .extensions import db
+from .models import User
+
+auth_bp = Blueprint("auth", __name__)
+
+
+def current_user():
+    user_id = session.get("user_id")
+    if not user_id:
+        return None
+    return db.session.get(User, user_id)
+
+
+def require_login():
+    if "user_id" not in session:
+        return redirect(url_for("auth.login"))
+    return None
+
+
+@auth_bp.route("/register", methods=["GET", "POST"])
+def register():
+    error = ""
+    if request.method == "POST":
+        username = request.form.get("username", "").strip()
+        password = request.form.get("password", "")
+        if len(username) < 3:
+            error = "Логин должен быть не короче 3 символов."
+        elif len(password) < 4:
+            error = "Пароль должен быть не короче 4 символов."
+        else:
+            exists = User.query.filter_by(username=username).first()
+            if exists:
+                error = "Такой логин уже занят."
+            else:
+                user = User(username=username)
+                user.set_password(password)
+                db.session.add(user)
+                db.session.commit()
+                session["user_id"] = user.id
+                session["username"] = user.username
+                return redirect(url_for("main.index"))
+    return render_template("auth.html", mode="register", error=error, user=None)
+
+
+@auth_bp.route("/login", methods=["GET", "POST"])
+def login():
+    error = ""
+    if request.method == "POST":
+        username = request.form.get("username", "").strip()
+        password = request.form.get("password", "")
+        user = User.query.filter_by(username=username).first()
+        if user is None or not user.check_password(password):
+            error = "Неверный логин или пароль."
+        else:
+            session["user_id"] = user.id
+            session["username"] = user.username
+            return redirect(url_for("main.index"))
+    return render_template("auth.html", mode="login", error=error, user=None)
+
+
+@auth_bp.route("/logout")
+def logout():
+    session.clear()
+    return redirect(url_for("main.index"))
+
+
+======================================================================
+ФАЙЛ: webapp\extensions.py
+======================================================================
+from flask_sqlalchemy import SQLAlchemy
+
+db = SQLAlchemy()
+
+
+======================================================================
+ФАЙЛ: webapp\models.py
+======================================================================
+from werkzeug.security import check_password_hash, generate_password_hash
+from .extensions import db
+
+
+class User(db.Model):
+    __tablename__ = "users"
+
+    id = db.Column(db.Integer, primary_key=True)
+    username = db.Column(db.String(80), unique=True, nullable=False)
+    password_hash = db.Column(db.String(255), nullable=False)
+
+    def set_password(self, password):
+        self.password_hash = generate_password_hash(password)
+
+    def check_password(self, password):
+        return check_password_hash(self.password_hash, password)
+
+
+class Plant(db.Model):
+    __tablename__ = "plants"
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(160), nullable=False)
+    color = db.Column(db.String(80), nullable=False)
+    season = db.Column(db.String(80), nullable=False)
+    place = db.Column(db.String(120), nullable=False)
+    description = db.Column(db.Text, default="")
+
+
+class Favorite(db.Model):
+    __tablename__ = "favorites"
+    __table_args__ = (db.UniqueConstraint("user_id", "plant_id"),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
+    plant_id = db.Column(db.Integer, db.ForeignKey("plants.id"), nullable=False)
+    plant = db.relationship("Plant", foreign_keys=[plant_id])
+
+
+======================================================================
+ФАЙЛ: webapp\plants.py
+======================================================================
+from flask import Blueprint, redirect, render_template, request, session, url_for
+from .auth import current_user, require_login
+from .extensions import db
+from .models import Favorite, Plant
+
+main_bp = Blueprint("main", __name__)
+
+
+def favorite_ids(user):
+    ids = []
+    if user:
+        rows = Favorite.query.filter_by(user_id=user.id).all()
+        for row in rows:
+            ids.append(row.plant_id)
+    return ids
+
+
+@main_bp.route("/")
+def index():
+    user = current_user()
+    color = request.args.get("color", "").strip()
+    season = request.args.get("season", "").strip()
+    place = request.args.get("place", "").strip()
+
+    plants = Plant.query.order_by(Plant.name).all()
+    result = []
+    for plant in plants:
+        if color and plant.color != color:
+            continue
+        if season and plant.season != season:
+            continue
+        if place and plant.place != place:
+            continue
+        result.append(plant)
+
+    return render_template(
+        "index.html",
+        plants=result,
+        color=color,
+        season=season,
+        place=place,
+        user=user,
+        favorite_ids=favorite_ids(user),
+    )
+
+
+@main_bp.route("/plant/<int:plant_id>")
+def plant_page(plant_id):
+    user = current_user()
+    plant = db.session.get(Plant, plant_id)
+    if plant is None:
+        return redirect(url_for("main.index"))
+    is_favorite = plant_id in favorite_ids(user)
+    return render_template("plant.html", plant=plant, user=user, is_favorite=is_favorite)
+
+
+@main_bp.route("/favorite/<int:plant_id>", methods=["POST"])
+def add_favorite(plant_id):
+    denied = require_login()
+    if denied:
+        return denied
+    if db.session.get(Plant, plant_id):
+        exists = Favorite.query.filter_by(user_id=session["user_id"], plant_id=plant_id).first()
+        if not exists:
+            db.session.add(Favorite(user_id=session["user_id"], plant_id=plant_id))
+            db.session.commit()
+    return redirect(url_for("main.plant_page", plant_id=plant_id))
+
+
+@main_bp.route("/unfavorite/<int:plant_id>", methods=["POST"])
+def remove_favorite(plant_id):
+    denied = require_login()
+    if denied:
+        return denied
+    row = Favorite.query.filter_by(user_id=session["user_id"], plant_id=plant_id).first()
+    if row:
+        db.session.delete(row)
+        db.session.commit()
+    return redirect(url_for("main.plant_page", plant_id=plant_id))
+
+
+@main_bp.route("/add", methods=["POST"])
+def add_plant():
+    denied = require_login()
+    if denied:
+        return denied
+    name = request.form.get("name", "").strip()
+    color = request.form.get("color", "").strip()
+    season = request.form.get("season", "").strip()
+    place = request.form.get("place", "").strip()
+    description = request.form.get("description", "").strip()
+    if name and color and season and place:
+        db.session.add(
+            Plant(name=name, color=color, season=season, place=place, description=description)
+        )
+        db.session.commit()
+    return redirect(url_for("main.index"))
+
+
+@main_bp.route("/delete/<int:plant_id>", methods=["POST"])
+def delete_plant(plant_id):
+    denied = require_login()
+    if denied:
+        return denied
+    plant = db.session.get(Plant, plant_id)
+    if plant:
+        Favorite.query.filter_by(plant_id=plant_id).delete()
+        db.session.delete(plant)
+        db.session.commit()
+    return redirect(url_for("main.index"))
+
+
+======================================================================
+ФАЙЛ: webapp\seed.py
+======================================================================
+from .extensions import db
+from .models import Plant, User
+
+
+def seed_data():
+    if not User.query.filter_by(username="demo").first():
+        demo = User(username="demo")
+        demo.set_password("demo1234")
+        db.session.add(demo)
+        db.session.commit()
+
+    if Plant.query.count() == 0:
+        plants = [
+            Plant(name="Морошка", color="белый", season="лето", place="болото", description="Северная ягода болот. Название подсказывает место роста."),
+            Plant(name="Клюква", color="розовый", season="лето", place="болото", description="Вечнозелёный кустарничек с кислыми красными ягодами осенью."),
+            Plant(name="Брусника", color="розовый", season="лето", place="лес", description="Лесной кустарничек с красными ягодами."),
+            Plant(name="Черника", color="белый", season="весна", place="лес", description="Небольшой лесной кустарник с тёмными ягодами."),
+            Plant(name="Карликовая берёза", color="зелёный", season="весна", place="тундра", description="Низкий кустарник тундры с мелкими листьями."),
+            Plant(name="Ягель", color="серый", season="весь год", place="тундра", description="Лишайник, важный корм северного оленя."),
+            Plant(name="Голубика", color="белый", season="лето", place="тундра", description="Кустарничек с синими ягодами в тундре и лесу."),
+            Plant(name="Можжевельник", color="зелёный", season="весь год", place="лес", description="Хвойный кустарник с тёмными шишкоягодами."),
+        ]
+        db.session.add_all(plants)
+        db.session.commit()
+
+
+======================================================================
+ФАЙЛ: webapp\templates\auth.html
+======================================================================
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>{% if mode == "register" %}Новая этикетка{% else %}Подпись коллекционера{% endif %} — Гербарий Севера</title>
+<script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
+<script defer src="{{ url_for('static', filename='vendor/alpine.js') }}"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="bg-stone-200 min-h-screen text-stone-800">
+<header class="max-w-6xl mx-auto px-4 py-4 flex justify-between items-center">
+<a href="/" class="text-2xl font-bold text-emerald-950">Гербарий Севера</a>
+<span class="text-sm tracking-widest uppercase text-stone-500">коллекция · этикетка</span>
+</header>
+<main class="max-w-md mx-auto p-4">
+<div class="herbarium-sheet rounded shadow-xl p-6 relative">
+<div class="absolute top-3 right-3 rotate-6 border-2 border-emerald-800 text-emerald-800 rounded px-2 py-1 text-xs font-bold bg-white/70">СЕВЕР</div>
+<h1 class="text-2xl font-bold text-emerald-950">{% if mode == "register" %}Новая этикетка{% else %}Подпись коллекционера{% endif %}</h1>
+{% if error %}<div class="bg-red-100 border border-red-700 text-red-800 rounded p-3 my-4">{{ error }}</div>{% endif %}
+<form method="post" class="space-y-4">
+<label class="block font-bold">Логин<input name="username" class="field mt-1" required></label>
+<label class="block font-bold">Пароль<input name="password" type="password" class="field mt-1" required></label>
+<button class="w-full bg-emerald-900 hover:bg-emerald-800 text-white font-bold py-2 rounded">{% if mode == "register" %}Создать аккаунт{% else %}Войти{% endif %}</button>
+</form>
+{% if mode == "register" %}
+<p class="mt-4">Уже коллекционер? <a class="underline text-emerald-900" href="/login">Войти</a></p>
+{% else %}
+<p class="mt-4">Нет коллекции? <a class="underline text-emerald-900" href="/register">Регистрация</a></p>
+<p class="text-sm text-stone-500 mt-2">Демо: demo / demo1234</p>
+{% endif %}
+</div>
+</main>
+</body>
+</html>
+
+
+======================================================================
+ФАЙЛ: webapp\templates\index.html
+======================================================================
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Гербарий Севера — коллекция растений</title>
+<script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
+<script defer src="{{ url_for('static', filename='vendor/alpine.js') }}"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="bg-stone-200 min-h-screen text-stone-800">
+<header class="bg-[#f3efe0] border-b-4 border-double border-emerald-900 sticky top-0 z-40" x-data="{open:false}">
+<div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
+<a href="/" class="text-2xl font-bold text-emerald-950">Гербарий Севера</a>
+<div class="hidden md:flex items-center gap-3">
+{% if user %}
+<span class="bg-emerald-900 text-white px-3 py-1 rounded-full text-sm">коллекционер: {{ user.username }}</span>
+<span class="border border-emerald-900 px-3 py-1 rounded-full text-sm">в наблюдениях: {{ favorite_ids|length }}</span>
+<a href="/logout" class="underline">Выйти</a>
+{% else %}
+<a href="/login" class="underline">Вход</a>
+<a href="/register" class="bg-emerald-900 text-white px-4 py-1.5 rounded-full">Регистрация</a>
+{% endif %}
+</div>
+<button class="md:hidden underline" @click="open = !open">Меню</button>
+</div>
+<div x-show="open" class="md:hidden px-4 pb-3 space-y-2">
+{% if user %}<p>{{ user.username }} · в наблюдениях {{ favorite_ids|length }}</p><a class="block underline" href="/logout">Выйти</a>
+{% else %}<a class="block underline" href="/login">Вход</a><a class="block underline" href="/register">Регистрация</a>{% endif %}
+</div>
+</header>
+
+<main class="max-w-6xl mx-auto p-4 space-y-6">
+<section class="text-center py-4">
+<p class="tracking-[0.35em] uppercase text-emerald-800 text-sm font-bold">Тундра · лес · болото</p>
+<h1 class="text-5xl font-bold text-emerald-950 mt-2">Листы северной коллекции</h1>
+<p class="text-stone-600 mt-3 max-w-2xl mx-auto">Выберите признаки растения — карточки будут сужаться прямо в браузере и после отправки формы на сервере.</p>
+</section>
+
+<section class="herbarium-sheet rounded shadow-xl p-5">
+<form method="get" class="grid md:grid-cols-4 gap-3 items-end">
+<label class="block font-bold text-sm">Цвет
+<select id="color-select" name="color" class="field mt-1">
+<option value="">Любой</option>
+<option {% if color == "белый" %}selected{% endif %}>белый</option>
+<option {% if color == "розовый" %}selected{% endif %}>розовый</option>
+<option {% if color == "зелёный" %}selected{% endif %}>зелёный</option>
+<option {% if color == "серый" %}selected{% endif %}>серый</option>
+</select></label>
+<label class="block font-bold text-sm">Сезон
+<select id="season-select" name="season" class="field mt-1">
+<option value="">Любой</option>
+<option {% if season == "весна" %}selected{% endif %}>весна</option>
+<option {% if season == "лето" %}selected{% endif %}>лето</option>
+<option {% if season == "весь год" %}selected{% endif %}>весь год</option>
+</select></label>
+<label class="block font-bold text-sm">Место роста
+<select id="place-select" name="place" class="field mt-1">
+<option value="">Любое</option>
+<option {% if place == "лес" %}selected{% endif %}>лес</option>
+<option {% if place == "болото" %}selected{% endif %}>болото</option>
+<option {% if place == "тундра" %}selected{% endif %}>тундра</option>
+</select></label>
+<div class="flex gap-2"><button class="bg-emerald-900 text-white px-4 py-2 rounded font-bold">Показать</button><a href="/" class="underline self-center">Сбросить</a></div>
+</form>
+<p class="mt-3">Подходит листов: <span id="count-live" class="bg-emerald-900 text-white px-2 py-0.5 rounded font-bold">{{ plants|length }}</span></p>
+</section>
+
+<section class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+{% for plant in plants %}
+<article class="plant-card herbarium-sheet rounded shadow hover:shadow-xl hover:-translate-y-1 transition p-5 relative" data-color="{{ plant.color }}" data-season="{{ plant.season }}" data-place="{{ plant.place }}">
+<div class="w-16 h-16 rounded-full bg-emerald-900 text-white flex items-center justify-center text-3xl font-bold mx-auto">{{ plant.name[:1] }}</div>
+<h2 class="text-xl font-bold text-center mt-3"><a class="hover:underline" href="/plant/{{ plant.id }}">{{ plant.name }}</a></h2>
+<div class="flex flex-wrap justify-center gap-1 mt-2 text-xs font-bold">
+<span class="border border-stone-600 rounded px-2 py-0.5 bg-white/60">{{ plant.color }}</span>
+<span class="border border-stone-600 rounded px-2 py-0.5 bg-white/60">{{ plant.season }}</span>
+<span class="border border-stone-600 rounded px-2 py-0.5 bg-white/60">{{ plant.place }}</span>
+</div>
+<div class="text-center mt-4 space-y-2">
+<a href="/plant/{{ plant.id }}" class="inline-block bg-emerald-900 text-white px-3 py-1.5 rounded font-bold">Открыть лист</a>
+{% if plant.id in favorite_ids %}
+<div><span class="bg-emerald-700 text-white px-2 py-0.5 rounded text-sm font-bold">в наблюдениях</span></div>
+{% elif user %}
+<form method="post" action="/favorite/{{ plant.id }}"><button class="text-emerald-900 underline font-bold">+ в наблюдения</button></form>
+{% endif %}
+{% if user %}
+<form class="delete-form" method="post" action="/delete/{{ plant.id }}"><button class="text-red-700 underline text-sm">удалить лист</button></form>
+{% endif %}
+</div>
+</article>
+{% endfor %}
+</section>
+
+{% if user %}
+<section class="herbarium-sheet rounded shadow-xl p-5">
+<h2 class="text-2xl font-bold text-emerald-950 mb-3">Вложить новый лист в гербарий</h2>
+<form method="post" action="/add" class="grid md:grid-cols-3 gap-3">
+<input name="name" class="field" placeholder="Название" required>
+<input name="color" class="field" placeholder="Цвет" required>
+<input name="season" class="field" placeholder="Сезон" required>
+<input name="place" class="field" placeholder="Место роста" required>
+<input name="description" class="field md:col-span-2" placeholder="Описание">
+<button class="bg-emerald-900 text-white font-bold py-2 rounded">Вложить лист</button>
+</form>
+</section>
+{% else %}
+<div class="bg-white/70 border-2 border-dashed border-emerald-900 rounded p-5 text-center">
+<strong>Коллекция наблюдений — после входа.</strong> <a class="underline font-bold text-emerald-900" href="/login">Войти</a> или <a class="underline font-bold text-emerald-900" href="/register">зарегистрироваться</a>
+</div>
+{% endif %}
+</main>
+
+<script src="{{ url_for('static', filename='script.js') }}"></script>
+</body>
+</html>
+
+
+======================================================================
+ФАЙЛ: webapp\templates\plant.html
+======================================================================
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>{{ plant.name }} — лист гербария</title>
+<script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
+<script defer src="{{ url_for('static', filename='vendor/alpine.js') }}"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="bg-stone-200 min-h-screen text-stone-800">
+<header class="bg-[#f3efe0] border-b-4 border-double border-emerald-900 px-4 py-3">
+<div class="max-w-4xl mx-auto flex justify-between items-center">
+<a href="/" class="text-xl font-bold text-emerald-950">Гербарий Севера</a>
+<div class="flex items-center gap-3">
+{% if user %}
+<span class="bg-emerald-900 text-white px-3 py-1 rounded-full text-sm">{{ user.username }}</span>
+<a href="/logout" class="underline">Выйти</a>
+{% else %}
+<a href="/login" class="underline">Вход</a>
+<a href="/register" class="bg-emerald-900 text-white px-3 py-1 rounded-full">Регистрация</a>
+{% endif %}
+</div>
+</div>
+</header>
+
+<main class="max-w-4xl mx-auto p-4">
+<article class="herbarium-sheet rounded shadow-2xl p-8 relative">
+<div class="absolute top-4 right-4 rotate-6 border-2 border-emerald-800 text-emerald-800 rounded px-2 py-1 text-xs font-bold bg-white/70">проверено коллекцией</div>
+<div class="w-24 h-24 rounded-full bg-emerald-900 text-white flex items-center justify-center text-5xl font-bold mx-auto">{{ plant.name[:1] }}</div>
+<h1 class="text-4xl font-bold text-center text-emerald-950 mt-4">{{ plant.name }}</h1>
+<div class="flex flex-wrap justify-center gap-2 mt-4 text-sm font-bold">
+<span class="border-2 border-stone-700 bg-white/70 rounded px-3 py-1">Цвет: {{ plant.color }}</span>
+<span class="border-2 border-stone-700 bg-white/70 rounded px-3 py-1">Сезон: {{ plant.season }}</span>
+<span class="border-2 border-stone-700 bg-white/70 rounded px-3 py-1">Где растёт: {{ plant.place }}</span>
+</div>
+<p class="text-lg leading-relaxed mt-6 text-center max-w-2xl mx-auto">{{ plant.description }}</p>
+<div class="text-center mt-8">
+{% if user %}
+{% if is_favorite %}
+<form method="post" action="/unfavorite/{{ plant.id }}"><button class="bg-amber-600 text-white px-5 py-2 rounded font-bold">Убрать из наблюдений</button></form>
+<p class="mt-2 text-emerald-800 font-bold">Лист уже в ваших наблюдениях</p>
+{% else %}
+<form method="post" action="/favorite/{{ plant.id }}"><button class="bg-emerald-900 text-white px-5 py-2 rounded font-bold">Добавить в наблюдения</button></form>
+{% endif %}
+{% else %}
+<p class="bg-yellow-100 border border-yellow-700 rounded p-3 inline-block"><a class="underline font-bold" href="/login">Войдите</a>, чтобы добавить лист в наблюдения.</p>
+{% endif %}
+</div>
+</article>
+<a href="/" class="inline-block mt-5 underline text-emerald-950 font-bold">← Вернуться к листам коллекции</a>
+</main>
+</body>
+</html>
+
+
+======================================================================
+ФАЙЛ: webapp\static\style.css
+======================================================================
+body {
+  font-family: Georgia, serif;
+}
+
+.delete-form {
+  display: inline;
+}
+
+.field {
+  border: 1px solid rgb(120, 113, 80);
+  border-radius: 6px;
+  padding: 8px 10px;
+  background: white;
+  width: 100%;
+}
+
+.herbarium-sheet {
+  background: rgb(253, 251, 240);
+  border: 2px dashed rgb(120, 113, 80);
+}
+
+[x-cloak] {
+  display: none !important;
+}
+
+
+======================================================================
+ФАЙЛ: webapp\static\script.js
+======================================================================
+var color = document.getElementById("color-select");
+var season = document.getElementById("season-select");
+var place = document.getElementById("place-select");
+var counter = document.getElementById("count-live");
+var cards = document.querySelectorAll(".plant-card");
+
+function applyFilter() {
+  var visible = 0;
+  cards.forEach(function (card) {
+    var ok = true;
+    if (color.value && card.dataset.color !== color.value) {
+      ok = false;
+    }
+    if (season.value && card.dataset.season !== season.value) {
+      ok = false;
+    }
+    if (place.value && card.dataset.place !== place.value) {
+      ok = false;
+    }
+    card.style.display = ok ? "" : "none";
+    if (ok) {
+      visible = visible + 1;
+    }
+  });
+  counter.textContent = visible;
+}
+
+if (color && season && place && counter) {
+  color.addEventListener("change", applyFilter);
+  season.addEventListener("change", applyFilter);
+  place.addEventListener("change", applyFilter);
+}
+
+document.querySelectorAll(".delete-form").forEach(function (form) {
+  form.addEventListener("submit", function (event) {
+    if (!confirm("Удалить растение из гербария?")) {
+      event.preventDefault();
+    }
+  });
+});
+
+
+======================================================================
+ФАЙЛ: run.bat
+======================================================================
+@echo off
+title Гербарий Севера
+cd /d "%~dp0"
+python -m pip install -r requirements.txt
+python app.py
+pause
+
+
+======================================================================
+ФАЙЛ: requirements.txt
+======================================================================
+Flask==3.1.3
+Flask-SQLAlchemy==3.1.1
+

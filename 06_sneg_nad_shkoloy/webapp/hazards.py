@@ -67,7 +67,22 @@ def add_hazard():
         people = int(request.form.get("people", "1"))
     except ValueError:
         return redirect(url_for("main.index"))
-    if name and size > 0 and people > 0:
+    coords_ok = True
+    if lat:
+        try:
+            lat_number = float(lat)
+            if lat_number < -90 or lat_number > 90:
+                coords_ok = False
+        except ValueError:
+            coords_ok = False
+    if lon:
+        try:
+            lon_number = float(lon)
+            if lon_number < -180 or lon_number > 180:
+                coords_ok = False
+        except ValueError:
+            coords_ok = False
+    if name and size > 0 and people > 0 and coords_ok:
         db.session.add(
             Hazard(reporter_id=user.id, name=name, size=size, people=people, lat=lat, lon=lon)
         )
@@ -82,7 +97,7 @@ def change_status(hazard_id):
         return denied
     status = request.form.get("status", "Новая")
     if status in ["Новая", "В работе", "Убрано"]:
-        hazard = Hazard.query.get(hazard_id)
+        hazard = db.session.get(Hazard, hazard_id)
         if hazard:
             hazard.status = status
             db.session.commit()
@@ -94,7 +109,7 @@ def delete_hazard(hazard_id):
     denied = require_login()
     if denied:
         return denied
-    hazard = Hazard.query.get(hazard_id)
+    hazard = db.session.get(Hazard, hazard_id)
     if hazard:
         db.session.delete(hazard)
         db.session.commit()

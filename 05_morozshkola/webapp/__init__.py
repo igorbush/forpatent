@@ -1,3 +1,5 @@
+import os
+
 from flask import Flask
 from .extensions import db
 from .seed import seed_data
@@ -5,7 +7,7 @@ from .seed import seed_data
 
 def create_app():
     app = Flask(__name__)
-    app.config["SECRET_KEY"] = "school-secret-key"
+    app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "school-secret-key")
     app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///data.db"
     app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 
