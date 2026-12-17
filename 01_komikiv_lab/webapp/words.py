@@ -1,3 +1,5 @@
+import random
+
 from flask import Blueprint, redirect, render_template, request, session, url_for
 from .auth import current_user, require_login
 from .extensions import db
@@ -9,19 +11,39 @@ main_bp = Blueprint("main", __name__)
 @main_bp.route("/")
 def index():
     user = current_user()
-    words = Word.query.order_by(Word.komi).all()
+    all_words = Word.query.order_by(Word.komi).all()
+    query = request.args.get("q", "").strip().lower()
+    words = all_words
+    if query:
+        words = []
+        for word in all_words:
+            if query in word.komi.lower() or query in word.russian.lower():
+                words.append(word)
+
     word_id = request.args.get("word_id", type=int)
     selected = None
     if word_id:
         selected = db.session.get(Word, word_id)
+    if selected is None and request.args.get("random") == "1" and all_words:
+        selected = random.choice(all_words)
     if selected is None and words:
         selected = words[0]
+    if selected is None and all_words:
+        selected = all_words[0]
 
     known_ids = []
     if user:
         rows = Progress.query.filter_by(user_id=user.id).all()
         for row in rows:
             known_ids.append(row.word_id)
+
+    training = []
+    if user:
+        for word in all_words:
+            if word.id not in known_ids:
+                training.append(word)
+        random.shuffle(training)
+        training = training[:8]
 
     forms = []
     if selected:
@@ -31,6 +53,9 @@ def index():
     return render_template(
         "index.html",
         words=words,
+        total_count=len(all_words),
+        query=query,
+        training=training,
         selected=selected,
         forms=forms,
         user=user,

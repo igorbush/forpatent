@@ -45,8 +45,13 @@
 <textarea id="text-input" name="text" rows="9" class="field-dark font-mono" placeholder="Вставьте текст...">{{ text }}</textarea>
 <div class="flex items-center justify-between mt-3">
 <span class="text-slate-400">символов: <span id="char-count" class="text-emerald-300">0</span></span>
+<div class="flex gap-2">
+<button type="button" id="demo-text" class="border border-emerald-600 text-emerald-300 px-3 py-2 rounded">Учебный текст</button>
+<button type="button" id="clear-text" class="border border-slate-600 text-slate-300 px-3 py-2 rounded">Очистить</button>
 <button class="bg-red-700 hover:bg-red-600 text-white px-4 py-2 rounded font-bold">Сканировать →</button>
 </div>
+</div>
+<p class="text-slate-500 text-sm mt-2">Кнопка «Учебный текст» вставляет выдуманные данные, чтобы сразу увидеть работу сканера.</p>
 </form>
 </div>
 
@@ -59,8 +64,21 @@
 {% endfor %}
 <p class="pt-2">Всего: <span class="bg-red-700 text-white px-2 py-0.5 rounded">{{ total }}</span></p>
 </div>
+{% if snils_total %}
+<p class="border-b border-slate-800 pb-1">СНИЛС с верной контрольной суммой: <span class="text-emerald-300 font-bold">{{ snils_ok }} из {{ snils_total }}</span></p>
+{% endif %}
+{% if warnings %}
+<div class="bg-red-950 border border-red-600 rounded p-3">
+<p class="text-red-300 font-bold mb-1">Подозрительные ссылки:</p>
+<ul class="list-disc pl-5 text-red-200 text-sm">{% for warning in warnings %}<li>{{ warning }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
 <p class="text-slate-400 text-sm mb-1">Очищенный текст:</p>
 <div class="bg-black border border-slate-800 rounded p-3 text-green-300 whitespace-pre-wrap">{{ clean_text }}</div>
+<form method="post" action="/download-clean" class="mt-3">
+<input type="hidden" name="text" value="{{ clean_text }}">
+<button class="bg-emerald-700 hover:bg-emerald-600 text-white px-4 py-2 rounded font-bold">Скачать очищенный текст (.txt)</button>
+</form>
 {% else %}
 <p class="text-slate-500">Пока пусто. Вставьте текст слева и нажмите сканирование.</p>
 <div class="mt-4 text-emerald-700">awaiting input_</div>

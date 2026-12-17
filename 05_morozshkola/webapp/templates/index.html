@@ -29,6 +29,7 @@
 </header>
 
 <main class="max-w-6xl mx-auto p-4 space-y-5">
+{% if error %}<div class="bg-red-600 rounded-2xl p-4 font-bold shadow-xl">{{ error }}</div>{% endif %}
 <section class="grid lg:grid-cols-[1fr,340px] gap-5 items-stretch">
 <div class="bg-white/20 backdrop-blur border border-white/50 rounded-3xl p-6 shadow-2xl">
 <p class="uppercase tracking-widest text-white/80 text-sm font-bold">Ощущаемая температура сейчас</p>
@@ -37,12 +38,25 @@
 {% if result %}
 <div class="mt-4 rounded-2xl p-4 font-bold {% if result.advice == 'Остаться дома' %}bg-red-600{% elif result.advice.startswith('Очень') %}bg-amber-500 text-stone-900{% else %}bg-emerald-600{% endif %}">
 {{ result.city }}: {{ result.advice }}
-<span class="block text-sm font-normal mt-1">{{ result.temp }}°C · ветер {{ result.wind }} м/с · группа: {{ result.age_group }} · {% if result.saved %}сохранено в историю{% else %}без сохранения — нет входа{% endif %}</span>
+<span class="block text-sm font-normal mt-1">{{ result.temp }}°C · ветер {{ result.wind }} м/с · группа: {{ result.age_group }} · {% if result.saved %}сохранено в историю{% else %}без сохранения — нет входа{% endif %}{% if result.from_internet %} · погода Open-Meteo{% endif %}</span>
 </div>
 {% endif %}
 </div>
 
 <div class="bg-white rounded-3xl shadow-2xl p-5 text-sky-950">
+<h2 class="text-xl font-black mb-3">Живая погода по городу</h2>
+<form method="post" action="/by-city" class="space-y-3 border-b-2 border-sky-100 pb-4 mb-4">
+<select name="city" class="field">
+{% for city in cities %}<option>{{ city[0] }}</option>{% endfor %}
+</select>
+<select name="age_group" class="field">
+<option value="младшая">Младшая группа</option>
+<option value="средняя" selected>Средняя группа</option>
+<option value="старшая">Старшая группа</option>
+</select>
+<button class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-black py-2.5 rounded-xl">Получить погоду и рассчитать</button>
+<p class="text-sm text-sky-950/70">Погода приходит с бесплатного сервиса Open-Meteo, ключ не нужен. Без интернета сервис недоступен — тогда считайте вручную ниже.</p>
+</form>
 <h2 class="text-xl font-black mb-3">Прогноз вручную</h2>
 <form method="post" action="/calculate" class="space-y-3">
 <input name="city" class="field" placeholder="Город или посёлок" value="Сыктывкар">

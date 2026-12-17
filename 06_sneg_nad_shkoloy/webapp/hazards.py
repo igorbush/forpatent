@@ -1,4 +1,4 @@
-from flask import Blueprint, redirect, render_template, request, url_for
+from flask import Blueprint, Response, redirect, render_template, request, url_for
 from .auth import current_user, require_login
 from .extensions import db
 from .models import Hazard
@@ -21,9 +21,21 @@ def index():
     hazards.sort(key=lambda item: item.risk, reverse=True)
 
     new_count = 0
+    work_count = 0
+    done_count = 0
     for hazard in hazards:
         if hazard.status == "Новая":
             new_count = new_count + 1
+        if hazard.status == "В работе":
+            work_count = work_count + 1
+        if hazard.status == "Убрано":
+            done_count = done_count + 1
+
+    status_filter = request.args.get("status", "").strip()
+    if status_filter in ["Новая", "В работе", "Убрано"]:
+        hazards = [hazard for hazard in hazards if hazard.status == status_filter]
+    else:
+        status_filter = ""
 
     hazards_data = []
     for hazard in hazards:
@@ -48,9 +60,32 @@ def index():
         "index.html",
         hazards=hazards,
         new_count=new_count,
+        work_count=work_count,
+        done_count=done_count,
+        status_filter=status_filter,
         hazards_data=hazards_data,
         user=user,
     )
+
+
+@main_bp.route("/export.csv")
+def export_csv():
+    lines = ["name,size,people,risk,status,reporter,lat,lon"]
+    for hazard in Hazard.query.order_by(Hazard.id).all():
+        reporter_name = hazard.reporter.username if hazard.reporter else ""
+        row = [
+            hazard.name.replace(",", " "),
+            str(hazard.size),
+            str(hazard.people),
+            str(risk_score(hazard)),
+            hazard.status,
+            reporter_name.replace(",", " "),
+            str(hazard.lat or ""),
+            str(hazard.lon or ""),
+        ]
+        lines.append(",".join(row))
+    text = "\n".join(lines)
+    return Response(text, mimetype="text/csv", headers={"Content-Disposition": "attachment; filename=hazards.csv"})
 
 
 @main_bp.route("/add", methods=["POST"])

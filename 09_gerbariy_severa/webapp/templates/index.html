@@ -37,31 +37,35 @@
 </section>
 
 <section class="herbarium-sheet rounded shadow-xl p-5">
-<form method="get" class="grid md:grid-cols-4 gap-3 items-end">
+<form method="get" class="grid md:grid-cols-5 gap-3 items-end">
 <label class="block font-bold text-sm">Цвет
 <select id="color-select" name="color" class="field mt-1">
 <option value="">Любой</option>
-<option {% if color == "белый" %}selected{% endif %}>белый</option>
-<option {% if color == "розовый" %}selected{% endif %}>розовый</option>
-<option {% if color == "зелёный" %}selected{% endif %}>зелёный</option>
-<option {% if color == "серый" %}selected{% endif %}>серый</option>
+{% for item in colors %}<option {% if color == item %}selected{% endif %}>{{ item }}</option>{% endfor %}
 </select></label>
 <label class="block font-bold text-sm">Сезон
 <select id="season-select" name="season" class="field mt-1">
 <option value="">Любой</option>
-<option {% if season == "весна" %}selected{% endif %}>весна</option>
-<option {% if season == "лето" %}selected{% endif %}>лето</option>
-<option {% if season == "весь год" %}selected{% endif %}>весь год</option>
+{% for item in seasons %}<option {% if season == item %}selected{% endif %}>{{ item }}</option>{% endfor %}
 </select></label>
 <label class="block font-bold text-sm">Место роста
 <select id="place-select" name="place" class="field mt-1">
 <option value="">Любое</option>
-<option {% if place == "лес" %}selected{% endif %}>лес</option>
-<option {% if place == "болото" %}selected{% endif %}>болото</option>
-<option {% if place == "тундра" %}selected{% endif %}>тундра</option>
+{% for item in places %}<option {% if place == item %}selected{% endif %}>{{ item }}</option>{% endfor %}
 </select></label>
+<label class="block font-bold text-sm">Поиск по названию
+<input id="name-input" name="q" class="field mt-1" placeholder="Например, морошка" value="{{ query }}">
+</label>
 <div class="flex gap-2"><button class="bg-emerald-900 text-white px-4 py-2 rounded font-bold">Показать</button><a href="/" class="underline self-center">Сбросить</a></div>
 </form>
+{% if steps %}
+<p class="mt-3 text-sm">Определитель работал по шагам:
+{% for label, value, count in steps %}<span class="inline-block bg-emerald-900 text-white rounded-full px-2 py-0.5 text-xs font-bold mr-1">{{ label }} «{{ value }}» → осталось {{ count }}</span>{% endfor %}
+</p>
+{% endif %}
+{% if random_plant %}
+<p class="mt-2"><a class="underline font-bold text-emerald-900" href="/plant/{{ random_plant.id }}">Случайный лист из подходящих: {{ random_plant.name }}</a></p>
+{% endif %}
 <p class="mt-3">Подходит листов: <span id="count-live" class="bg-emerald-900 text-white px-2 py-0.5 rounded font-bold">{{ plants|length }}</span></p>
 </section>
 

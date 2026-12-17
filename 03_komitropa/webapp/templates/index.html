@@ -37,6 +37,7 @@
 <span class="text-xs bg-yellow-100 border border-yellow-600 rounded px-2 py-1">учебные координаты и расстояния</span>
 </div>
 <div id="map"></div>
+<p id="map-warning" style="display:none" class="mt-2 bg-yellow-100 border border-yellow-600 rounded p-2 text-sm font-bold text-yellow-900">Подложка карты не загрузилась (нет интернета). Точки и маршрут всё равно показаны на сером фоне.</p>
 </section>
 
 <aside class="space-y-4">
@@ -65,7 +66,18 @@
 <div class="bg-white border-2 border-red-600 rounded-2xl shadow-xl p-5">
 <p class="text-sm text-stone-500">Маршрут на карте выделен красным</p>
 <h3 class="font-black text-lg mt-1">{{ path|join(" → ") }}</h3>
-<p class="mt-2">Время в пути: <span class="bg-red-600 text-white px-2 py-0.5 rounded font-bold">{{ hours }} ч</span></p>
+<p class="mt-2">Длина маршрута: <strong>{{ total_km }} км</strong></p>
+<p class="mt-1">Время в пути: <span class="bg-red-600 text-white px-2 py-0.5 rounded font-bold">{{ hours }} ч</span></p>
+{% if dangers %}
+<div class="mt-3 bg-yellow-100 border border-yellow-600 rounded p-3">
+<p class="font-bold text-yellow-900">Осторожно на пути:</p>
+<ul class="list-disc pl-5 text-sm text-yellow-900">{% for danger in dangers %}<li>{{ danger }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+{% if weather %}
+<p class="mt-3 bg-sky-100 border border-sky-600 rounded p-2 text-sm font-bold text-sky-900">Сейчас в пункте назначения ({{ finish }}): {{ weather[0] }}°C, ветер {{ weather[1] }} м/с. Погода — Open-Meteo, без ключа.</p>
+{% endif %}
+<p class="mt-3"><a class="bg-stone-900 text-white px-3 py-1.5 rounded font-bold inline-block" href="/route.gpx?start={{ start|urlencode }}&finish={{ finish|urlencode }}&season={{ season }}">Скачать памятку маршрута (GPX)</a></p>
 {% if user %}
 <form method="post" action="/save-favorite" class="mt-4">
 <input type="hidden" name="start" value="{{ start }}">

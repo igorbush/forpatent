@@ -128,7 +128,7 @@ db = SQLAlchemy()
 ======================================================================
 ФАЙЛ: webapp\hazards.py
 ======================================================================
-from flask import Blueprint, redirect, render_template, request, url_for
+from flask import Blueprint, Response, redirect, render_template, request, url_for
 from .auth import current_user, require_login
 from .extensions import db
 from .models import Hazard
@@ -151,9 +151,21 @@ def index():
     hazards.sort(key=lambda item: item.risk, reverse=True)
 
     new_count = 0
+    work_count = 0
+    done_count = 0
     for hazard in hazards:
         if hazard.status == "Новая":
             new_count = new_count + 1
+        if hazard.status == "В работе":
+            work_count = work_count + 1
+        if hazard.status == "Убрано":
+            done_count = done_count + 1
+
+    status_filter = request.args.get("status", "").strip()
+    if status_filter in ["Новая", "В работе", "Убрано"]:
+        hazards = [hazard for hazard in hazards if hazard.status == status_filter]
+    else:
+        status_filter = ""
 
     hazards_data = []
     for hazard in hazards:
@@ -178,9 +190,32 @@ def index():
         "index.html",
         hazards=hazards,
         new_count=new_count,
+        work_count=work_count,
+        done_count=done_count,
+        status_filter=status_filter,
         hazards_data=hazards_data,
         user=user,
     )
+
+
+@main_bp.route("/export.csv")
+def export_csv():
+    lines = ["name,size,people,risk,status,reporter,lat,lon"]
+    for hazard in Hazard.query.order_by(Hazard.id).all():
+        reporter_name = hazard.reporter.username if hazard.reporter else ""
+        row = [
+            hazard.name.replace(",", " "),
+            str(hazard.size),
+            str(hazard.people),
+            str(risk_score(hazard)),
+            hazard.status,
+            reporter_name.replace(",", " "),
+            str(hazard.lat or ""),
+            str(hazard.lon or ""),
+        ]
+        lines.append(",".join(row))
+    text = "\n".join(lines)
+    return Response(text, mimetype="text/csv", headers={"Content-Disposition": "attachment; filename=hazards.csv"})
 
 
 @main_bp.route("/add", methods=["POST"])
@@ -394,6 +429,21 @@ def seed_data():
 </div>
 </section>
 
+<div class="bg-white border-2 border-stone-900 rounded-xl shadow p-3 flex flex-wrap items-center gap-3">
+<form method="get" class="flex gap-2 items-center">
+<label class="font-bold text-sm">Статус:
+<select name="status" class="field !w-auto !py-1">
+<option value="" {% if not status_filter %}selected{% endif %}>Все</option>
+<option {% if status_filter == "Новая" %}selected{% endif %}>Новая</option>
+<option {% if status_filter == "В работе" %}selected{% endif %}>В работе</option>
+<option {% if status_filter == "Убрано" %}selected{% endif %}>Убрано</option>
+</select></label>
+<button class="bg-stone-900 text-yellow-400 px-3 py-1.5 rounded font-bold">Показать</button>
+</form>
+<span class="text-sm font-bold">Всего по статусам: новые {{ new_count }} · в работе {{ work_count }} · убрано {{ done_count }}</span>
+<a href="/export.csv" class="bg-yellow-400 border-2 border-stone-900 px-3 py-1.5 rounded font-black">Скачать реестр CSV</a>
+</div>
+
 <div class="grid lg:grid-cols-[1fr,360px] gap-5">
 <section class="space-y-3">
 {% for item in hazards %}
@@ -430,6 +480,7 @@ def seed_data():
 <div class="bg-white border-2 border-stone-900 rounded-xl shadow p-3">
 <h2 class="font-black mb-2 px-1">Точки на карте школы</h2>
 <div id="map"></div>
+<p id="map-warning" style="display:none" class="mt-2 bg-yellow-100 border-2 border-stone-900 rounded p-2 text-sm font-bold">Подложка карты не загрузилась (нет интернета). Точки всё равно показаны на сером фоне.</p>
 </div>
 {% if user %}
 <div class="bg-yellow-200 border-2 border-stone-900 rounded-xl shadow p-4">
@@ -533,8 +584,15 @@ document.querySelectorAll(".delete-form").forEach(function (form) {
 if (typeof L !== "undefined" && window.hazardsData && window.hazardsData.length) {
   var first = window.hazardsData[0];
   var map = L.map("map").setView([first.lat, first.lon], 15);
+  var tileErrors = 0;
+  var mapWarning = document.getElementById("map-warning");
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     attribution: "OpenStreetMap"
+  }).on("tileerror", function () {
+    tileErrors = tileErrors + 1;
+    if (tileErrors > 5 && mapWarning) {
+      mapWarning.style.display = "block";
+    }
   }).addTo(map);
 
   window.hazardsData.forEach(function (item) {

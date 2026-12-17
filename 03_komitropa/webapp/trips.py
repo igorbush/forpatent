@@ -1,9 +1,20 @@
-from flask import Blueprint, redirect, render_template, request, session, url_for
+import json
+import urllib.request
+
+from flask import Blueprint, Response, redirect, render_template, request, session, url_for
 from .auth import current_user, require_login
 from .extensions import db
 from .models import Favorite, Place, Route
 
 main_bp = Blueprint("main", __name__)
+
+
+def fetch_weather(lat, lon):
+    url = "https://api.open-meteo.com/v1/forecast?latitude=" + str(lat) + "&longitude=" + str(lon) + "&current=temperature_2m,wind_speed_10m&wind_speed_unit=ms"
+    req = urllib.request.Request(url, headers={"User-Agent": "Komitropa/1.0"})
+    with urllib.request.urlopen(req, timeout=10) as response:
+        data = json.loads(response.read().decode("utf-8"))
+    return round(data["current"]["temperature_2m"]), round(data["current"]["wind_speed_10m"])
 
 
 def build_edges(season):
@@ -14,26 +25,29 @@ def build_edges(season):
         else:
             factor = route.summer_factor
         hours = route.km / 50 * factor
-        edges.append((route.start_place.name, route.finish_place.name, hours))
+        edges.append((route.start_place.name, route.finish_place.name, hours, route.km, route.danger))
     return edges
 
 
 def find_dijkstra(edges, start, finish):
     graph = {}
     places = []
-    for a, b, hours in edges:
+    info = {}
+    for a, b, hours, km, danger in edges:
         if a not in graph:
             graph[a] = []
         if b not in graph:
             graph[b] = []
         graph[a].append((b, hours))
         graph[b].append((a, hours))
+        key = tuple(sorted((a, b)))
+        info[key] = (km, danger)
         if a not in places:
             places.append(a)
         if b not in places:
             places.append(b)
     if start not in graph or finish not in graph:
-        return [], 0
+        return [], 0, 0, []
 
     dist = {}
     prev = {}
@@ -61,15 +75,24 @@ def find_dijkstra(edges, start, finish):
                 prev[neighbor] = current
 
     if dist.get(finish, 1000000) >= 1000000:
-        return [], 0
+        return [], 0, 0, []
 
     path = [finish]
     while path[-1] != start:
         if path[-1] not in prev:
-            return [], 0
+            return [], 0, 0, []
         path.append(prev[path[-1]])
     path.reverse()
-    return path, round(dist[finish], 1)
+
+    total_km = 0
+    dangers = []
+    for i in range(len(path) - 1):
+        key = tuple(sorted((path[i], path[i + 1])))
+        km, danger = info.get(key, (0, ""))
+        total_km = total_km + km
+        if danger and danger not in dangers:
+            dangers.append(danger)
+    return path, round(dist[finish], 1), round(total_km, 1), dangers
 
 
 @main_bp.route("/")
@@ -86,9 +109,12 @@ def index():
 
     path = []
     hours = 0
+    total_km = 0
+    dangers = []
+    weather = None
     route_path = []
     if start and finish and start != finish:
-        path, hours = find_dijkstra(build_edges(season), start, finish)
+        path, hours, total_km, dangers = find_dijkstra(build_edges(season), start, finish)
         by_name = {}
         for place in places:
             by_name[place.name] = place
@@ -96,6 +122,12 @@ def index():
             place = by_name.get(name)
             if place:
                 route_path.append([place.lat, place.lon])
+        finish_place = by_name.get(finish)
+        if path and finish_place:
+            try:
+                weather = fetch_weather(finish_place.lat, finish_place.lon)
+            except Exception:
+                weather = None
 
     favorites = []
     if user:
@@ -114,11 +146,40 @@ def index():
         season=season,
         path=path,
         hours=hours,
+        total_km=total_km,
+        dangers=dangers,
+        weather=weather,
         route_path=route_path,
         places_data=places_data,
         user=user,
         favorites=favorites,
     )
+
+
+@main_bp.route("/route.gpx")
+def route_file():
+    start = request.args.get("start", "").strip()
+    finish = request.args.get("finish", "").strip()
+    season = request.args.get("season", "summer")
+    if season not in ["summer", "winter"]:
+        season = "summer"
+    path, hours, total_km, dangers = find_dijkstra(build_edges(season), start, finish)
+    if not path:
+        return redirect(url_for("main.index", start=start, finish=finish, season=season))
+    by_name = {}
+    for place in Place.query.all():
+        by_name[place.name] = place
+    lines = []
+    lines.append('<?xml version="1.0" encoding="UTF-8"?>')
+    lines.append('<gpx version="1.1" creator="Komitropa" xmlns="http://www.topografix.com/GPX/1/1">')
+    lines.append("<trk><name>" + start + " - " + finish + "</name><trkseg>")
+    for name in path:
+        place = by_name.get(name)
+        if place:
+            lines.append('<trkpt lat="' + str(place.lat) + '" lon="' + str(place.lon) + '"><name>' + place.name + "</name></trkpt>")
+    lines.append("</trkseg></trk></gpx>")
+    gpx = "\n".join(lines)
+    return Response(gpx, mimetype="application/gpx+xml", headers={"Content-Disposition": "attachment; filename=route.gpx"})
 
 
 @main_bp.route("/add-place", methods=["POST"])
@@ -193,7 +254,7 @@ def save_favorite():
     start_place = Place.query.filter_by(name=start_name).first()
     finish_place = Place.query.filter_by(name=finish_name).first()
     if start_place and finish_place:
-        path, hours = find_dijkstra(build_edges(season), start_name, finish_name)
+        path, hours, total_km, dangers = find_dijkstra(build_edges(season), start_name, finish_name)
         if path:
             favorite = Favorite(
                 user_id=session["user_id"],

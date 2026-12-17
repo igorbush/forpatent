@@ -475,7 +475,9 @@ def seed_data():
 <h2 class="text-xl font-black">🔐 Проверка пароля</h2>
 <input id="password-input" type="password" placeholder="Введите пароль для проверки" class="field mt-3">
 <div class="bar-bg"><div id="password-bar"></div></div>
-<p>Браузер: <span id="password-live" class="bg-violet-700 px-2 py-0.5 rounded font-bold">0 из 5</span></p>
+<p>Браузер: <span id="password-live" class="bg-violet-700 px-2 py-0.5 rounded font-bold">0 из 5</span> · уровень: <span id="password-level" class="font-bold text-cyan-300">ещё не введён</span></p>
+<button type="button" id="gen-password" class="mt-3 w-full bg-cyan-600 hover:bg-cyan-500 font-bold py-2 rounded-xl">Придумать надёжный пароль</button>
+<p class="text-violet-300 text-sm mt-2">Генератор работает прямо в браузере и ничего никуда не отправляет.</p>
 <form method="post" action="/check-password" class="mt-4 space-y-2">
 <input name="password" type="password" class="field" placeholder="Проверка на сервере" size="40">
 <button class="w-full bg-violet-600 hover:bg-violet-500 font-bold py-2 rounded-xl">Проверить на сервере</button>
@@ -632,6 +634,7 @@ body {
 var password = document.getElementById("password-input");
 var bar = document.getElementById("password-bar");
 var live = document.getElementById("password-live");
+var level = document.getElementById("password-level");
 
 if (password && bar && live) {
   function updatePassword() {
@@ -654,8 +657,32 @@ if (password && bar && live) {
     }
     live.textContent = score + " из 5";
     bar.style.width = score * 20 + "%";
+    if (level) {
+      if (value.length === 0) {
+        level.textContent = "ещё не введён";
+      } else if (score <= 1) {
+        level.textContent = "слабый";
+      } else if (score <= 3) {
+        level.textContent = "средний";
+      } else {
+        level.textContent = "хороший";
+      }
+    }
   }
   password.addEventListener("input", updatePassword);
+
+  var genButton = document.getElementById("gen-password");
+  if (genButton) {
+    genButton.addEventListener("click", function () {
+      var letters = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@$%*";
+      var made = "";
+      for (var i = 0; i < 16; i++) {
+        made = made + letters[Math.floor(Math.random() * letters.length)];
+      }
+      password.value = made;
+      updatePassword();
+    });
+  }
 }
 
 document.querySelectorAll(".delete-form").forEach(function (form) {

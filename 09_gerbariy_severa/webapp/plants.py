@@ -1,3 +1,5 @@
+import random
+
 from flask import Blueprint, redirect, render_template, request, session, url_for
 from .auth import current_user, require_login
 from .extensions import db
@@ -21,17 +23,38 @@ def index():
     color = request.args.get("color", "").strip()
     season = request.args.get("season", "").strip()
     place = request.args.get("place", "").strip()
+    query = request.args.get("q", "").strip()
 
     plants = Plant.query.order_by(Plant.name).all()
-    result = []
+
+    colors = []
+    seasons = []
+    places = []
     for plant in plants:
-        if color and plant.color != color:
-            continue
-        if season and plant.season != season:
-            continue
-        if place and plant.place != place:
-            continue
-        result.append(plant)
+        if plant.color not in colors:
+            colors.append(plant.color)
+        if plant.season not in seasons:
+            seasons.append(plant.season)
+        if plant.place not in places:
+            places.append(plant.place)
+
+    result = list(plants)
+    steps = []
+    if color:
+        result = [plant for plant in result if plant.color == color]
+        steps.append(("Цвет", color, len(result)))
+    if season:
+        result = [plant for plant in result if plant.season == season]
+        steps.append(("Сезон", season, len(result)))
+    if place:
+        result = [plant for plant in result if plant.place == place]
+        steps.append(("Место", place, len(result)))
+    if query:
+        lowered = query.lower()
+        result = [plant for plant in result if lowered in plant.name.lower()]
+        steps.append(("Название", query, len(result)))
+
+    random_plant = random.choice(result) if result else None
 
     return render_template(
         "index.html",
@@ -39,6 +62,12 @@ def index():
         color=color,
         season=season,
         place=place,
+        query=query,
+        colors=colors,
+        seasons=seasons,
+        places=places,
+        steps=steps,
+        random_plant=random_plant,
         user=user,
         favorite_ids=favorite_ids(user),
     )

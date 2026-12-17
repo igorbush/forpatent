@@ -42,6 +42,21 @@
 </div>
 </section>
 
+<div class="bg-white border-2 border-stone-900 rounded-xl shadow p-3 flex flex-wrap items-center gap-3">
+<form method="get" class="flex gap-2 items-center">
+<label class="font-bold text-sm">Статус:
+<select name="status" class="field !w-auto !py-1">
+<option value="" {% if not status_filter %}selected{% endif %}>Все</option>
+<option {% if status_filter == "Новая" %}selected{% endif %}>Новая</option>
+<option {% if status_filter == "В работе" %}selected{% endif %}>В работе</option>
+<option {% if status_filter == "Убрано" %}selected{% endif %}>Убрано</option>
+</select></label>
+<button class="bg-stone-900 text-yellow-400 px-3 py-1.5 rounded font-bold">Показать</button>
+</form>
+<span class="text-sm font-bold">Всего по статусам: новые {{ new_count }} · в работе {{ work_count }} · убрано {{ done_count }}</span>
+<a href="/export.csv" class="bg-yellow-400 border-2 border-stone-900 px-3 py-1.5 rounded font-black">Скачать реестр CSV</a>
+</div>
+
 <div class="grid lg:grid-cols-[1fr,360px] gap-5">
 <section class="space-y-3">
 {% for item in hazards %}
@@ -78,6 +93,7 @@
 <div class="bg-white border-2 border-stone-900 rounded-xl shadow p-3">
 <h2 class="font-black mb-2 px-1">Точки на карте школы</h2>
 <div id="map"></div>
+<p id="map-warning" style="display:none" class="mt-2 bg-yellow-100 border-2 border-stone-900 rounded p-2 text-sm font-bold">Подложка карты не загрузилась (нет интернета). Точки всё равно показаны на сером фоне.</p>
 </div>
 {% if user %}
 <div class="bg-yellow-200 border-2 border-stone-900 rounded-xl shadow p-4">

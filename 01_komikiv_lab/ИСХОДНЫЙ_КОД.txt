@@ -196,6 +196,8 @@ def seed_data():
 ======================================================================
 ФАЙЛ: webapp\words.py
 ======================================================================
+import random
+
 from flask import Blueprint, redirect, render_template, request, session, url_for
 from .auth import current_user, require_login
 from .extensions import db
@@ -207,19 +209,39 @@ main_bp = Blueprint("main", __name__)
 @main_bp.route("/")
 def index():
     user = current_user()
-    words = Word.query.order_by(Word.komi).all()
+    all_words = Word.query.order_by(Word.komi).all()
+    query = request.args.get("q", "").strip().lower()
+    words = all_words
+    if query:
+        words = []
+        for word in all_words:
+            if query in word.komi.lower() or query in word.russian.lower():
+                words.append(word)
+
     word_id = request.args.get("word_id", type=int)
     selected = None
     if word_id:
         selected = db.session.get(Word, word_id)
+    if selected is None and request.args.get("random") == "1" and all_words:
+        selected = random.choice(all_words)
     if selected is None and words:
         selected = words[0]
+    if selected is None and all_words:
+        selected = all_words[0]
 
     known_ids = []
     if user:
         rows = Progress.query.filter_by(user_id=user.id).all()
         for row in rows:
             known_ids.append(row.word_id)
+
+    training = []
+    if user:
+        for word in all_words:
+            if word.id not in known_ids:
+                training.append(word)
+        random.shuffle(training)
+        training = training[:8]
 
     forms = []
     if selected:
@@ -229,6 +251,9 @@ def index():
     return render_template(
         "index.html",
         words=words,
+        total_count=len(all_words),
+        query=query,
+        training=training,
         selected=selected,
         forms=forms,
         user=user,
@@ -360,7 +385,13 @@ def forget_word(word_id):
 
 <main class="max-w-6xl mx-auto p-4 grid lg:grid-cols-[300px,1fr] gap-5">
 <aside class="notebook bg-white border-2 border-amber-800 rounded shadow p-4 h-fit">
-<h2 class="text-xl font-bold text-amber-900 mb-3">Словарная страница · {{ words|length }}</h2>
+<h2 class="text-xl font-bold text-amber-900 mb-3">Словарная страница · {{ total_count }}</h2>
+<form method="get" class="flex gap-2 mb-2">
+<input name="q" class="field" placeholder="Поиск слова или перевода" value="{{ query }}">
+<button class="bg-amber-800 text-white px-3 rounded font-bold">Найти</button>
+</form>
+<p class="mb-3 text-sm"><a class="underline font-bold text-amber-900" href="/?random=1">Случайное слово</a>{% if query %} · <a class="underline" href="/">Сбросить поиск</a>{% endif %}</p>
+{% if query and not words %}<p class="mb-3 font-bold text-red-800">Ничего не нашлось по запросу «{{ query }}».</p>{% endif %}
 <ul class="space-y-1">
 {% for word in words %}
 <li class="flex items-center justify-between gap-2">
@@ -381,6 +412,15 @@ def forget_word(word_id):
 <input name="info" class="field" placeholder="Примечание">
 <button class="w-full bg-amber-800 text-white py-2 rounded font-bold">Вписать в тетрадь</button>
 </form>
+{% if training %}
+<div class="mt-5 border-t border-amber-300 pt-4">
+<h3 class="font-bold">Тренировка: слова для повторения</h3>
+<p class="text-sm text-stone-600 mb-2">Сюда попадают слова, которые вы ещё не отметили как выученные.</p>
+<div class="flex flex-wrap gap-2">
+{% for word in training %}<a class="bg-amber-100 border border-amber-800 px-2 py-1 rounded-full text-sm font-bold" href="/?word_id={{ word.id }}">{{ word.komi }}</a>{% endfor %}
+</div>
+</div>
+{% endif %}
 {% endif %}
 </aside>
 
@@ -416,7 +456,7 @@ def forget_word(word_id):
 </div>
 
 <div class="grid md:grid-cols-3 gap-4 mt-5">
-<div class="bg-white border border-amber-800 rounded p-4 shadow"><div class="text-3xl font-bold text-amber-900">{{ words|length }}</div><p>слов в словаре</p></div>
+<div class="bg-white border border-amber-800 rounded p-4 shadow"><div class="text-3xl font-bold text-amber-900">{{ total_count }}</div><p>слов в словаре</p></div>
 <div class="bg-white border border-amber-800 rounded p-4 shadow"><div class="text-3xl font-bold text-emerald-800">{{ known_ids|length }}</div><p>слов выучено вами</p></div>
 <div class="bg-white border border-amber-800 rounded p-4 shadow"><div class="text-3xl font-bold text-amber-900">{{ forms|length }}</div><p>учебных форм у слова</p></div>
 </div>

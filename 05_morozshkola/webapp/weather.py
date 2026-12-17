@@ -1,9 +1,43 @@
+import json
+import time
+import urllib.request
+
 from flask import Blueprint, redirect, render_template, request, url_for
 from .auth import current_user, require_login
 from .extensions import db
 from .models import Check
 
 main_bp = Blueprint("main", __name__)
+
+CITIES = [
+    ("Сыктывкар", 61.67, 50.82),
+    ("Воркута", 67.47, 64.04),
+    ("Ухта", 63.57, 53.70),
+    ("Печора", 65.15, 57.22),
+    ("Инта", 66.04, 60.13),
+    ("Усинск", 65.99, 57.54),
+    ("Сосногорск", 63.58, 53.94),
+    ("Емва", 62.59, 50.86),
+    ("Вуктыл", 63.98, 57.13),
+    ("Микунь", 62.35, 49.57),
+]
+
+WEATHER_CACHE = {}
+
+
+def fetch_weather(city_name, lat, lon):
+    now = time.time()
+    cached = WEATHER_CACHE.get(city_name)
+    if cached and now - cached[0] < 600:
+        return cached[1], cached[2]
+    url = "https://api.open-meteo.com/v1/forecast?latitude=" + str(lat) + "&longitude=" + str(lon) + "&current=temperature_2m,wind_speed_10m&wind_speed_unit=ms"
+    req = urllib.request.Request(url, headers={"User-Agent": "MorozShkola/1.0"})
+    with urllib.request.urlopen(req, timeout=10) as response:
+        data = json.loads(response.read().decode("utf-8"))
+    temp = round(data["current"]["temperature_2m"])
+    wind = round(data["current"]["wind_speed_10m"])
+    WEATHER_CACHE[city_name] = (now, temp, wind)
+    return temp, wind
 
 
 def make_advice(feels, age_group):
@@ -45,19 +79,52 @@ def stats_for(history):
     return dangerous, min_feels
 
 
-@main_bp.route("/")
-def index():
-    user = current_user()
+def build_result(user, city, temp, wind, age_group):
+    feels = round(temp - wind * 0.3)
+    advice = make_advice(feels, age_group)
+    if user:
+        db.session.add(
+            Check(
+                user_id=user.id,
+                city=city,
+                temp=temp,
+                wind=wind,
+                feels=feels,
+                age_group=age_group,
+                advice=advice,
+            )
+        )
+        db.session.commit()
+    return {
+        "city": city,
+        "temp": temp,
+        "wind": wind,
+        "feels": feels,
+        "age_group": age_group,
+        "advice": advice,
+        "saved": user is not None,
+    }
+
+
+def render_page(user, result=None, error=""):
     history = own_history(user)
     dangerous, min_feels = stats_for(history)
     return render_template(
         "index.html",
         history=history,
-        result=None,
+        result=result,
+        error=error,
+        cities=CITIES,
         dangerous=dangerous,
         min_feels=min_feels,
         user=user,
     )
+
+
+@main_bp.route("/")
+def index():
+    user = current_user()
+    return render_page(user)
 
 
 @main_bp.route("/calculate", methods=["POST"])
@@ -72,42 +139,28 @@ def calculate():
         return redirect(url_for("main.index"))
     if wind < 0:
         wind = 0
-    feels = round(temp - wind * 0.3)
-    advice = make_advice(feels, age_group)
+    result = build_result(user, city, temp, wind, age_group)
+    return render_page(user, result=result)
 
-    if user:
-        db.session.add(
-            Check(
-                user_id=user.id,
-                city=city,
-                temp=temp,
-                wind=wind,
-                feels=feels,
-                age_group=age_group,
-                advice=advice,
-            )
-        )
-        db.session.commit()
 
-    history = own_history(user)
-    dangerous, min_feels = stats_for(history)
-    result = {
-        "city": city,
-        "temp": temp,
-        "wind": wind,
-        "feels": feels,
-        "age_group": age_group,
-        "advice": advice,
-        "saved": user is not None,
-    }
-    return render_template(
-        "index.html",
-        history=history,
-        result=result,
-        dangerous=dangerous,
-        min_feels=min_feels,
-        user=user,
-    )
+@main_bp.route("/by-city", methods=["POST"])
+def by_city():
+    user = current_user()
+    city_name = request.form.get("city", "").strip()
+    age_group = request.form.get("age_group", "средняя")
+    selected = None
+    for city in CITIES:
+        if city[0] == city_name:
+            selected = city
+    if selected is None:
+        return render_page(user, error="Город не найден в списке.")
+    try:
+        temp, wind = fetch_weather(selected[0], selected[1], selected[2])
+    except Exception:
+        return render_page(user, error="Не удалось получить погоду: нет интернета или сервис недоступен. Введите температуру вручную ниже.")
+    result = build_result(user, selected[0], temp, wind, age_group)
+    result["from_internet"] = True
+    return render_page(user, result=result)
 
 
 @main_bp.route("/delete/<int:check_id>", methods=["POST"])

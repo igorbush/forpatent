@@ -1,4 +1,6 @@
-from flask import Blueprint, redirect, render_template, request, session, url_for
+from xml.sax.saxutils import escape as xml_escape
+
+from flask import Blueprint, Response, redirect, render_template, request, session, url_for
 from .auth import current_user, require_login
 from .extensions import db
 from .models import Pattern, Symbol
@@ -64,6 +66,36 @@ def index():
         rows=rows,
         user=user,
     )
+
+
+@main_bp.route("/pattern.svg")
+def pattern_svg():
+    symbol_id = request.args.get("symbol_id", type=int)
+    symbol = db.session.get(Symbol, symbol_id) if symbol_id else None
+    if symbol is None:
+        return redirect(url_for("main.index"))
+    try:
+        rows = int(request.args.get("rows", "5"))
+    except ValueError:
+        rows = 5
+    if rows < 3:
+        rows = 3
+    if rows > 9:
+        rows = 9
+    text = make_pattern(symbol.picture, second_picture_for(symbol), rows)
+    lines = text.split("\n")
+    height = 40 + len(lines) * 30
+    parts = []
+    parts.append('<?xml version="1.0" encoding="UTF-8"?>')
+    parts.append('<svg xmlns="http://www.w3.org/2000/svg" width="900" height="' + str(height) + '" viewBox="0 0 900 ' + str(height) + '">')
+    parts.append('<rect width="900" height="' + str(height) + '" fill="#fff7e8"/>')
+    y = 35
+    for line in lines:
+        parts.append('<text x="20" y="' + str(y) + '" font-family="monospace" font-size="24" fill="#7c2d12">' + xml_escape(line) + "</text>")
+        y = y + 30
+    parts.append("</svg>")
+    svg = "\n".join(parts)
+    return Response(svg, mimetype="image/svg+xml", headers={"Content-Disposition": "attachment; filename=pattern.svg"})
 
 
 @main_bp.route("/save", methods=["POST"])

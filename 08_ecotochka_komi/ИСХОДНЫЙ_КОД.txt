@@ -165,7 +165,7 @@ class Point(db.Model):
 ======================================================================
 ФАЙЛ: webapp\points.py
 ======================================================================
-from flask import Blueprint, redirect, render_template, request, url_for
+from flask import Blueprint, Response, redirect, render_template, request, url_for
 from .auth import current_user, require_login
 from .extensions import db
 from .models import Point
@@ -177,18 +177,26 @@ main_bp = Blueprint("main", __name__)
 def index():
     user = current_user()
     district = request.args.get("district", "").strip()
+    status_filter = request.args.get("status", "").strip()
     query = Point.query.order_by(Point.id.desc())
     if district:
         query = query.filter(Point.district == district)
+    if status_filter in ["Новая", "В работе", "Убрано"]:
+        query = query.filter(Point.status == status_filter)
+    else:
+        status_filter = ""
     points = query.all()
     all_points = Point.query.all()
 
     counts = {}
+    volumes = {}
     for point in all_points:
         if point.district in counts:
             counts[point.district] = counts[point.district] + 1
+            volumes[point.district] = volumes[point.district] + point.volume
         else:
             counts[point.district] = 1
+            volumes[point.district] = point.volume
 
     max_count = 1
     for count in counts.values():
@@ -201,17 +209,38 @@ def index():
         if counts[name] >= 2:
             label = "очаг загрязнения"
         percent = round(counts[name] * 100 / max_count)
-        rows.append((name, counts[name], label, percent))
-    rows.sort(key=lambda row: row[1], reverse=True)
+        rows.append((name, counts[name], label, percent, volumes[name]))
+    rows.sort(key=lambda row: (row[1], row[4]), reverse=True)
 
     return render_template(
         "index.html",
         points=points,
         rows=rows,
         district=district,
+        status_filter=status_filter,
         total=len(all_points),
         user=user,
     )
+
+
+@main_bp.route("/export.csv")
+def export_csv():
+    lines = ["name,district,kind,volume,status,reporter,lat,lon"]
+    for point in Point.query.order_by(Point.id).all():
+        reporter_name = point.reporter.username if point.reporter else ""
+        row = [
+            point.name.replace(",", " "),
+            point.district.replace(",", " "),
+            point.kind.replace(",", " "),
+            str(point.volume),
+            point.status,
+            reporter_name.replace(",", " "),
+            str(point.lat or ""),
+            str(point.lon or ""),
+        ]
+        lines.append(",".join(row))
+    text = "\n".join(lines)
+    return Response(text, mimetype="text/csv", headers={"Content-Disposition": "attachment; filename=eco-points.csv"})
 
 
 @main_bp.route("/add", methods=["POST"])
@@ -388,20 +417,27 @@ def seed_data():
 <div class="bg-white rounded-3xl shadow-xl p-5 border border-emerald-200">
 <h2 class="text-xl font-black text-emerald-950 mb-4">Очаги по районам</h2>
 <div class="space-y-4">
-{% for name, count, label, percent in rows %}
+{% for name, count, label, percent, volume in rows %}
 <div>
 <div class="flex justify-between items-center">
 <strong>{{ name }}</strong>
-<span class="text-xs font-bold px-2 py-0.5 rounded-full {% if label == 'очаг загрязнения' %}bg-red-600 text-white{% else %}bg-emerald-100 text-emerald-800 border border-emerald-600{% endif %}">{{ label }} · {{ count }}</span>
+<span class="text-xs font-bold px-2 py-0.5 rounded-full {% if label == 'очаг загрязнения' %}bg-red-600 text-white{% else %}bg-emerald-100 text-emerald-800 border border-emerald-600{% endif %}">{{ label }} · точек: {{ count }} · объём: {{ volume }}</span>
 </div>
 <div class="h-4 bg-emerald-100 rounded-full mt-1 overflow-hidden"><div class="h-4 bg-gradient-to-r from-emerald-600 to-lime-500 rounded-full" style="width: {{ percent }}%;"></div></div>
 </div>
 {% endfor %}
 </div>
-<form method="get" class="mt-6 flex gap-2">
+<form method="get" class="mt-6 space-y-2">
 <input name="district" id="district-input" class="field" placeholder="Фильтр по району" value="{{ district }}">
-<button class="bg-emerald-700 text-white px-4 rounded-lg font-bold">OK</button>
+<select name="status" class="field">
+<option value="" {% if not status_filter %}selected{% endif %}>Любой статус</option>
+<option {% if status_filter == "Новая" %}selected{% endif %}>Новая</option>
+<option {% if status_filter == "В работе" %}selected{% endif %}>В работе</option>
+<option {% if status_filter == "Убрано" %}selected{% endif %}>Убрано</option>
+</select>
+<button class="w-full bg-emerald-700 text-white px-4 py-2 rounded-lg font-bold">Показать</button>
 </form>
+<a href="/export.csv" class="inline-block mt-3 bg-stone-900 text-white px-3 py-1.5 rounded-lg font-bold text-sm">Скачать реестр CSV</a>
 {% if district %}<a href="/" class="underline text-emerald-800 text-sm">Сбросить фильтр</a>{% endif %}
 </div>
 
