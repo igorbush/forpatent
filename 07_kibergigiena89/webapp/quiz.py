@@ -1,0 +1,157 @@
+from flask import Blueprint, redirect, render_template, request, url_for
+from .auth import current_user, require_login
+from .extensions import db
+from .models import Attempt, Question
+
+main_bp = Blueprint("main", __name__)
+
+
+def password_score(password):
+    score = 0
+    if len(password) >= 8:
+        score = score + 1
+    if len(password) >= 12:
+        score = score + 1
+    for ch in password:
+        if ch.isdigit():
+            score = score + 1
+            break
+    for ch in password:
+        if ch.isupper():
+            score = score + 1
+            break
+    for ch in password:
+        if not ch.isalnum():
+            score = score + 1
+            break
+    return score
+
+
+def load_attempts(user):
+    attempts = []
+    best = 0
+    if user:
+        attempts = Attempt.query.filter_by(user_id=user.id).order_by(Attempt.id.desc()).limit(20).all()
+        for attempt in attempts:
+            if attempt.score > best:
+                best = attempt.score
+    return attempts, best
+
+
+@main_bp.route("/")
+def index():
+    user = current_user()
+    questions = Question.query.order_by(Question.id).all()
+    attempts, best = load_attempts(user)
+    return render_template(
+        "index.html", questions=questions, attempts=attempts, result=None, user=user, best=best
+    )
+
+
+@main_bp.route("/check-password")
+def check_password():
+    user = current_user()
+    password = request.args.get("password", "")
+    score = password_score(password)
+    if score <= 1:
+        text = "Слабый пароль"
+    elif score <= 3:
+        text = "Средний пароль"
+    else:
+        text = "Хороший пароль"
+    questions = Question.query.order_by(Question.id).all()
+    attempts, best = load_attempts(user)
+    result = {"password": password, "score": score, "text": text}
+    return render_template(
+        "index.html", questions=questions, attempts=attempts, result=result, user=user, best=best
+    )
+
+
+@main_bp.route("/quiz", methods=["POST"])
+def quiz():
+    denied = require_login()
+    if denied:
+        return denied
+    user = current_user()
+    questions = Question.query.order_by(Question.id).all()
+    score = 0
+    details = []
+    for question in questions:
+        given = request.form.get("q" + str(question.id), type=int)
+        right = given == question.correct_index
+        if right:
+            score = score + 1
+        your_text = ""
+        options = question.option_list
+        if given is not None and 0 <= given < len(options):
+            your_text = options[given]
+        details.append(
+            {
+                "question": question.question,
+                "your": your_text,
+                "correct": options[question.correct_index],
+                "explanation": question.explanation,
+                "right": right,
+            }
+        )
+
+    db.session.add(Attempt(user_id=user.id, score=score, total=len(questions)))
+    db.session.commit()
+    attempts, best = load_attempts(user)
+    return render_template(
+        "index.html",
+        questions=questions,
+        attempts=attempts,
+        result=None,
+        user=user,
+        best=best,
+        quiz_result={"score": score, "total": len(questions), "details": details},
+    )
+
+
+@main_bp.route("/add-question", methods=["POST"])
+def add_question():
+    denied = require_login()
+    if denied:
+        return denied
+    question = request.form.get("question", "").strip()
+    option1 = request.form.get("option1", "").strip()
+    option2 = request.form.get("option2", "").strip()
+    option3 = request.form.get("option3", "").strip()
+    explanation = request.form.get("explanation", "").strip()
+    try:
+        correct_index = int(request.form.get("correct_index", "0"))
+    except ValueError:
+        correct_index = 0
+    if question and option1 and option2 and option3 and correct_index in [0, 1, 2]:
+        options = option1 + "|" + option2 + "|" + option3
+        db.session.add(
+            Question(question=question, options=options, correct_index=correct_index, explanation=explanation)
+        )
+        db.session.commit()
+    return redirect(url_for("main.index"))
+
+
+@main_bp.route("/delete-question/<int:question_id>", methods=["POST"])
+def delete_question(question_id):
+    denied = require_login()
+    if denied:
+        return denied
+    question = Question.query.get(question_id)
+    if question:
+        db.session.delete(question)
+        db.session.commit()
+    return redirect(url_for("main.index"))
+
+
+@main_bp.route("/delete-attempt/<int:attempt_id>", methods=["POST"])
+def delete_attempt(attempt_id):
+    denied = require_login()
+    if denied:
+        return denied
+    user = current_user()
+    attempt = Attempt.query.filter_by(id=attempt_id, user_id=user.id).first()
+    if attempt:
+        db.session.delete(attempt)
+        db.session.commit()
+    return redirect(url_for("main.index"))

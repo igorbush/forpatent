@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>{% if mode == "register" %}Регистрация{% else %}Вход{% endif %} — КомиТропа</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="bg-green-50 min-h-screen">
+<header class="bg-green-900 text-white px-4 py-3 shadow">
+<a href="/" class="text-xl font-bold">КомиТропа</a><span class="ml-3 text-green-300 text-sm">экспедиционный вход</span>
+</header>
+<main class="max-w-md mx-auto p-4 mt-10">
+<div class="bg-white border-t-8 border-green-800 rounded shadow-xl p-6">
+<h1 class="text-2xl font-bold text-green-950">{% if mode == "register" %}Регистрация{% else %}Вход{% endif %}</h1>
+{% if error %}<div class="bg-red-100 border border-red-600 text-red-800 rounded p-3 my-4">{{ error }}</div>{% endif %}
+<form method="post" class="space-y-4">
+<label class="block">Логин<input name="username" class="field mt-1" required></label>
+<label class="block">Пароль<input name="password" type="password" class="field mt-1" required></label>
+<button class="w-full bg-green-800 text-white font-bold py-2 rounded hover:bg-green-700">{% if mode == "register" %}Создать аккаунт{% else %}Войти{% endif %}</button>
+</form>
+{% if mode == "register" %}
+<p class="mt-4">Уже есть аккаунт? <a class="underline text-green-800" href="/login">Войти</a></p>
+{% else %}
+<p class="mt-4">Нет аккаунта? <a class="underline text-green-800" href="/register">Регистрация</a></p>
+<p class="text-sm text-stone-500 mt-2">Демо: demo / demo1234</p>
+{% endif %}
+</div>
+</main>
+</body>
+</html>

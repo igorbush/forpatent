@@ -1,0 +1,19 @@
+body {
+  font-family: Arial, sans-serif;
+}
+
+.delete-form {
+  display: inline;
+}
+
+.field {
+  border: 1px solid rgb(22, 101, 52);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: white;
+  width: 100%;
+}
+
+[x-cloak] {
+  display: none !important;
+}

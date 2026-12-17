@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Щит 152-ФЗ — консоль проверки</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="bg-slate-950 text-emerald-100 min-h-screen font-mono">
+<header class="border-b border-emerald-800 bg-slate-900 sticky top-0 z-40" x-data="{open:false}">
+<div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
+<a href="/" class="text-xl font-bold text-emerald-300">[ Щит 152-ФЗ ]</a>
+<div class="hidden md:flex items-center gap-3 text-sm">
+{% if user %}
+<span class="text-emerald-400">operator: {{ user.username }}</span>
+<span class="text-red-400">● online</span>
+<a href="/logout" class="border border-emerald-600 px-3 py-1 rounded hover:bg-emerald-800">Выйти</a>
+{% else %}
+<span class="text-red-400">● guest</span>
+<a href="/login" class="underline">Вход</a>
+<a href="/register" class="bg-red-700 text-white px-3 py-1 rounded">Регистрация</a>
+{% endif %}
+</div>
+<button class="md:hidden" @click="open = !open">Меню</button>
+</div>
+<div x-show="open" class="md:hidden px-4 pb-3 space-y-2">
+{% if user %}<p>{{ user.username }}</p><a class="block underline" href="/logout">Выйти</a>
+{% else %}<a class="block underline" href="/login">Вход</a><a class="block underline" href="/register">Регистрация</a>{% endif %}
+</div>
+</header>
+
+<main class="max-w-6xl mx-auto p-4 space-y-5">
+<div class="bg-slate-900 border border-emerald-800 rounded-lg p-5">
+<p class="text-emerald-500">$ shield --local-only --db-history=counts-only</p>
+<h1 class="text-3xl md:text-4xl font-bold mt-2">Проверка документа перед публикацией</h1>
+<p class="text-slate-300 mt-2">Обработка идёт локально на сервере Flask. Исходный текст не сохраняется: в базу пишутся только счётчики найденных типов данных, история доступна владельцу аккаунта.</p>
+</div>
+
+{% if user %}
+<div class="grid lg:grid-cols-2 gap-5">
+<div class="bg-slate-900 border border-emerald-700 rounded-lg p-5">
+<h2 class="text-red-400 font-bold mb-3">Входящий документ</h2>
+<form method="post" action="/check">
+<textarea id="text-input" name="text" rows="9" class="field-dark font-mono" placeholder="Вставьте текст...">{{ text }}</textarea>
+<div class="flex items-center justify-between mt-3">
+<span class="text-slate-400">символов: <span id="char-count" class="text-emerald-300">0</span></span>
+<button class="bg-red-700 hover:bg-red-600 text-white px-4 py-2 rounded font-bold">Сканировать →</button>
+</div>
+</form>
+</div>
+
+<div class="bg-slate-900 border border-slate-700 rounded-lg p-5">
+<h2 class="text-emerald-400 font-bold mb-3">Результат сканирования</h2>
+{% if clean_text %}
+<div class="space-y-2 mb-4">
+{% for name, count in counts %}
+<div class="flex justify-between border-b border-slate-800 pb-1"><span>{{ name }}</span><span class="{% if count > 0 %}text-red-400 font-bold{% else %}text-slate-500{% endif %}">{{ count }}</span></div>
+{% endfor %}
+<p class="pt-2">Всего: <span class="bg-red-700 text-white px-2 py-0.5 rounded">{{ total }}</span></p>
+</div>
+<p class="text-slate-400 text-sm mb-1">Очищенный текст:</p>
+<div class="bg-black border border-slate-800 rounded p-3 text-green-300 whitespace-pre-wrap">{{ clean_text }}</div>
+{% else %}
+<p class="text-slate-500">Пока пусто. Вставьте текст слева и нажмите сканирование.</p>
+<div class="mt-4 text-emerald-700">awaiting input_</div>
+{% endif %}
+</div>
+</div>
+
+<div class="bg-slate-900 border border-slate-800 rounded-lg p-5">
+<h2 class="font-bold text-emerald-300 mb-3">Журнал оператора: {{ user.username }}</h2>
+<div class="overflow-x-auto">
+<table class="w-full text-sm">
+<thead><tr class="text-left text-slate-400 border-b border-slate-700"><th class="py-2">ID</th><th>Всего</th><th>Телефоны</th><th>Почты</th><th>Даты</th><th>СНИЛС</th><th>Время</th><th></th></tr></thead>
+<tbody>
+{% for row in history %}
+<tr class="border-b border-slate-800">
+<td class="py-2">{{ row.id }}</td><td class="text-red-400 font-bold">{{ row.found_count }}</td><td>{{ row.phone_count }}</td><td>{{ row.email_count }}</td><td>{{ row.date_count }}</td><td>{{ row.snils_count }}</td><td class="text-slate-400">{{ row.created }}</td>
+<td><form class="delete-form" method="post" action="/delete/{{ row.id }}"><button class="text-red-400 underline">удалить</button></form></td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+</div>
+{% else %}
+<div class="bg-slate-900 border border-red-800 rounded-lg p-5">
+<p class="text-red-400 font-bold">Доступ запрещён для гостя.</p>
+<p class="text-slate-300 mt-2">Войдите или зарегистрируйтесь, чтобы сканировать документы и видеть свой журнал.</p>
+<div class="flex gap-3 mt-4">
+<a href="/login" class="bg-emerald-700 text-white px-4 py-2 rounded font-bold">Вход</a>
+<a href="/register" class="bg-red-700 text-white px-4 py-2 rounded font-bold">Регистрация</a>
+</div>
+</div>
+{% endif %}
+</main>
+
+<script src="{{ url_for('static', filename='script.js') }}"></script>
+</body>
+</html>

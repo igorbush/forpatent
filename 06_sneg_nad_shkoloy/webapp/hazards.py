@@ -1,0 +1,101 @@
+from flask import Blueprint, redirect, render_template, request, url_for
+from .auth import current_user, require_login
+from .extensions import db
+from .models import Hazard
+
+main_bp = Blueprint("main", __name__)
+
+
+def risk_score(hazard):
+    if hazard.status == "Убрано":
+        return 0
+    return hazard.size * hazard.people
+
+
+@main_bp.route("/")
+def index():
+    user = current_user()
+    hazards = Hazard.query.order_by(Hazard.id.desc()).all()
+    for hazard in hazards:
+        hazard.risk = risk_score(hazard)
+    hazards.sort(key=lambda item: item.risk, reverse=True)
+
+    new_count = 0
+    for hazard in hazards:
+        if hazard.status == "Новая":
+            new_count = new_count + 1
+
+    hazards_data = []
+    for hazard in hazards:
+        try:
+            lat = float(hazard.lat)
+            lon = float(hazard.lon)
+        except (TypeError, ValueError):
+            continue
+        reporter_name = hazard.reporter.username if hazard.reporter else "—"
+        hazards_data.append(
+            {
+                "name": hazard.name,
+                "lat": lat,
+                "lon": lon,
+                "risk": hazard.risk,
+                "status": hazard.status,
+                "reporter": reporter_name,
+            }
+        )
+
+    return render_template(
+        "index.html",
+        hazards=hazards,
+        new_count=new_count,
+        hazards_data=hazards_data,
+        user=user,
+    )
+
+
+@main_bp.route("/add", methods=["POST"])
+def add_hazard():
+    denied = require_login()
+    if denied:
+        return denied
+    user = current_user()
+    name = request.form.get("name", "").strip()
+    lat = request.form.get("lat", "").strip()
+    lon = request.form.get("lon", "").strip()
+    try:
+        size = int(request.form.get("size", "1"))
+        people = int(request.form.get("people", "1"))
+    except ValueError:
+        return redirect(url_for("main.index"))
+    if name and size > 0 and people > 0:
+        db.session.add(
+            Hazard(reporter_id=user.id, name=name, size=size, people=people, lat=lat, lon=lon)
+        )
+        db.session.commit()
+    return redirect(url_for("main.index"))
+
+
+@main_bp.route("/status/<int:hazard_id>", methods=["POST"])
+def change_status(hazard_id):
+    denied = require_login()
+    if denied:
+        return denied
+    status = request.form.get("status", "Новая")
+    if status in ["Новая", "В работе", "Убрано"]:
+        hazard = Hazard.query.get(hazard_id)
+        if hazard:
+            hazard.status = status
+            db.session.commit()
+    return redirect(url_for("main.index"))
+
+
+@main_bp.route("/delete/<int:hazard_id>", methods=["POST"])
+def delete_hazard(hazard_id):
+    denied = require_login()
+    if denied:
+        return denied
+    hazard = Hazard.query.get(hazard_id)
+    if hazard:
+        db.session.delete(hazard)
+        db.session.commit()
+    return redirect(url_for("main.index"))

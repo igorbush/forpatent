@@ -1,0 +1,30 @@
+body {
+  font-family: Arial, sans-serif;
+}
+
+.delete-form {
+  display: inline;
+}
+
+.hazard-strip {
+  background: repeating-linear-gradient(45deg, rgb(250, 204, 21) 0 18px, rgb(23, 23, 23) 18px 36px);
+  height: 18px;
+}
+
+.field {
+  border: 2px solid rgb(23, 23, 23);
+  border-radius: 6px;
+  padding: 8px 10px;
+  background: white;
+  width: 100%;
+}
+
+#map {
+  height: 300px;
+  border-radius: 10px;
+  border: 2px solid rgb(23, 23, 23);
+}
+
+[x-cloak] {
+  display: none !important;
+}

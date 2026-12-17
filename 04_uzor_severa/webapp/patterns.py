@@ -1,0 +1,124 @@
+from flask import Blueprint, redirect, render_template, request, session, url_for
+from .auth import current_user, require_login
+from .extensions import db
+from .models import Pattern, Symbol
+
+main_bp = Blueprint("main", __name__)
+
+
+def make_pattern(main_picture, second_picture, rows):
+    lines = []
+    for row in range(rows):
+        line = main_picture * 2 + " "
+        for col in range(8):
+            if (row + col) % 2 == 0:
+                line = line + main_picture + second_picture
+            else:
+                line = line + second_picture + main_picture
+        line = line + " " + main_picture * 2
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def second_picture_for(selected):
+    river = Symbol.query.filter_by(name="Река").first()
+    if river and selected and selected.name != "Река":
+        return river.picture
+    return "·"
+
+
+@main_bp.route("/")
+def index():
+    user = current_user()
+    symbols = Symbol.query.order_by(Symbol.name).all()
+    patterns = []
+    if user:
+        patterns = Pattern.query.filter_by(user_id=user.id).order_by(Pattern.id.desc()).all()
+
+    symbol_id = request.args.get("symbol_id", type=int)
+    selected = None
+    if symbol_id:
+        selected = Symbol.query.get(symbol_id)
+    if selected is None and symbols:
+        selected = symbols[0]
+
+    try:
+        rows = int(request.args.get("rows", "5"))
+    except ValueError:
+        rows = 5
+    if rows < 3:
+        rows = 3
+    if rows > 9:
+        rows = 9
+
+    pattern = ""
+    if selected:
+        pattern = make_pattern(selected.picture, second_picture_for(selected), rows)
+
+    return render_template(
+        "index.html",
+        symbols=symbols,
+        patterns=patterns,
+        selected=selected,
+        pattern=pattern,
+        rows=rows,
+        user=user,
+    )
+
+
+@main_bp.route("/save", methods=["POST"])
+def save_pattern():
+    denied = require_login()
+    if denied:
+        return denied
+    title = request.form.get("title", "").strip()
+    symbol_id = request.form.get("symbol_id", type=int)
+    try:
+        rows = int(request.form.get("rows", "5"))
+    except ValueError:
+        rows = 5
+    if rows < 3:
+        rows = 3
+    if rows > 9:
+        rows = 9
+
+    symbol = Symbol.query.get(symbol_id) if symbol_id else None
+    if symbol and title:
+        pattern = make_pattern(symbol.picture, second_picture_for(symbol), rows)
+        db.session.add(
+            Pattern(
+                user_id=session["user_id"],
+                title=title,
+                symbol_name=symbol.name,
+                pattern_text=pattern,
+            )
+        )
+        db.session.commit()
+    return redirect(url_for("main.index"))
+
+
+@main_bp.route("/add-symbol", methods=["POST"])
+def add_symbol():
+    denied = require_login()
+    if denied:
+        return denied
+    name = request.form.get("name", "").strip()
+    picture = request.form.get("picture", "").strip()
+    meaning = request.form.get("meaning", "").strip()
+    district = request.form.get("district", "").strip()
+    if name and picture and meaning:
+        db.session.add(Symbol(name=name, picture=picture[0], meaning=meaning, district=district))
+        db.session.commit()
+    return redirect(url_for("main.index"))
+
+
+@main_bp.route("/delete-pattern/<int:pattern_id>", methods=["POST"])
+def delete_pattern(pattern_id):
+    denied = require_login()
+    if denied:
+        return denied
+    pattern = Pattern.query.filter_by(id=pattern_id, user_id=session["user_id"]).first()
+    if pattern:
+        db.session.delete(pattern)
+        db.session.commit()
+    return redirect(url_for("main.index"))

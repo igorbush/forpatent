@@ -1,0 +1,16 @@
+body {
+  font-family: Consolas, monospace;
+}
+
+.delete-form {
+  display: inline;
+}
+
+.field-dark {
+  background: rgb(2, 6, 23);
+  color: rgb(134, 239, 172);
+  border: 1px solid rgb(4, 120, 87);
+  border-radius: 6px;
+  padding: 10px;
+  width: 100%;
+}

@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Узор Севера — мастерская орнаментов</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="bg-[#fff7e8] min-h-screen text-stone-800">
+<div class="folk-strip"></div>
+<header class="sticky top-0 z-40 bg-[#fff7e8]/95 border-b border-orange-800" x-data="{open:false}">
+<div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
+<a href="/" class="text-2xl font-bold text-orange-800">Узор Севера</a>
+<div class="hidden md:flex items-center gap-4">
+{% if user %}
+<span class="bg-orange-700 text-white px-3 py-1 rounded-full text-sm">мастер: {{ user.username }}</span>
+<a href="/logout" class="underline">Выйти</a>
+{% else %}
+<a href="/login" class="underline">Вход</a>
+<a href="/register" class="bg-orange-700 text-white px-4 py-1.5 rounded-full">Регистрация</a>
+{% endif %}
+</div>
+<button class="md:hidden underline" @click="open = !open">Меню</button>
+</div>
+<div x-show="open" class="md:hidden px-4 pb-3 space-y-2">
+{% if user %}<p>{{ user.username }}</p><a class="block underline" href="/logout">Выйти</a>
+{% else %}<a class="block underline" href="/login">Вход</a><a class="block underline" href="/register">Регистрация</a>{% endif %}
+</div>
+</header>
+
+<main class="max-w-6xl mx-auto p-4 space-y-8">
+<section class="grid lg:grid-cols-2 gap-6 items-center pt-4">
+<div>
+<p class="uppercase tracking-[0.3em] text-orange-700 text-sm font-bold">Ткань · дерево · вышивка</p>
+<h1 class="text-5xl md:text-6xl font-bold leading-tight text-stone-900 mt-2">Собери узор<br><span class="text-orange-700">по правилам предков</span></h1>
+<p class="mt-4 text-lg text-stone-600">Выбери символ и высоту полотна. Мастерская соединит главный знак с рекой и покажет готовый раппорт. Сохранение доступно после входа.</p>
+<form method="get" class="mt-5 grid sm:grid-cols-3 gap-3">
+<label class="block text-sm font-bold">Символ
+<select name="symbol_id" id="symbol-select" class="field mt-1">
+{% for symbol in symbols %}
+<option value="{{ symbol.id }}" data-picture="{{ symbol.picture }}" {% if selected and symbol.id == selected.id %}selected{% endif %}>{{ symbol.name }} {{ symbol.picture }}</option>
+{% endfor %}
+</select></label>
+<label class="block text-sm font-bold">Строк полотна
+<input name="rows" type="number" min="3" max="9" value="{{ rows }}" class="field mt-1"></label>
+<button class="self-end bg-orange-700 hover:bg-orange-600 text-white font-bold py-2.5 rounded">Ткать узор</button>
+</form>
+</div>
+<div>
+<div class="pattern-frame shadow-xl">
+{% if selected %}
+<div class="flex justify-between items-center mb-2">
+<strong class="text-orange-900 text-xl">{{ selected.name }} {{ selected.picture }}</strong>
+<span class="text-sm bg-orange-100 border border-orange-700 rounded px-2">{{ selected.district }}</span>
+</div>
+<p class="italic text-stone-600 mb-2">Значение: {{ selected.meaning }}</p>
+<pre id="preview">{{ pattern }}</pre>
+{% endif %}
+</div>
+</div>
+</section>
+
+<section>
+<div class="flex items-end justify-between mb-3">
+<h2 class="text-3xl font-bold">Знаки и их смысл</h2>
+<span class="hidden md:block text-stone-500">нажмите на знак, чтобы выбрать</span>
+</div>
+<div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+{% for symbol in symbols %}
+<a href="/?symbol_id={{ symbol.id }}" class="bg-white border-2 {% if selected and symbol.id == selected.id %}border-orange-700{% else %}border-stone-300{% endif %} rounded p-5 text-center shadow hover:-translate-y-1 transition">
+<div class="text-6xl text-orange-700">{{ symbol.picture }}</div>
+<h3 class="text-xl font-bold mt-2">{{ symbol.name }}</h3>
+<p class="text-stone-600">{{ symbol.meaning }}</p>
+<span class="inline-block mt-2 bg-amber-100 border border-amber-700 rounded px-2 py-0.5 text-sm">{{ symbol.district }}</span>
+</a>
+{% endfor %}
+</div>
+</section>
+
+{% if user %}
+<section class="grid lg:grid-cols-2 gap-5">
+<div class="bg-white border border-orange-800 rounded p-5 shadow">
+<h2 class="text-2xl font-bold mb-3">Сохранить свой узор</h2>
+<form method="post" action="/save" class="grid gap-3">
+<input name="title" class="field" placeholder="Название узора" required>
+<select name="symbol_id" class="field">
+{% for symbol in symbols %}<option value="{{ symbol.id }}" {% if selected and symbol.id == selected.id %}selected{% endif %}>{{ symbol.name }}</option>{% endfor %}
+</select>
+<input name="rows" type="number" min="3" max="9" value="{{ rows }}" class="field">
+<button class="bg-orange-700 text-white font-bold py-2 rounded">Сохранить в мою коллекцию</button>
+</form>
+</div>
+<div class="bg-white border border-orange-800 rounded p-5 shadow">
+<h2 class="text-2xl font-bold mb-3">Принести новый знак</h2>
+<form method="post" action="/add-symbol" class="grid gap-3">
+<input name="name" class="field" placeholder="Название знака" required>
+<input name="picture" class="field" placeholder="Один символ, например ★" maxlength="2" required>
+<input name="meaning" class="field" placeholder="Значение" required>
+<input name="district" class="field" placeholder="Район">
+<button class="bg-stone-800 text-white font-bold py-2 rounded">Добавить знак</button>
+</form>
+</div>
+</section>
+
+{% if patterns %}
+<section>
+<h2 class="text-3xl font-bold mb-3">Моя коллекция · {{ patterns|length }}</h2>
+<div class="grid md:grid-cols-2 gap-4">
+{% for item in patterns %}
+<div class="pattern-frame shadow">
+<div class="flex justify-between items-center mb-2">
+<strong>{{ item.title }}</strong><span class="bg-white border border-orange-700 rounded px-2 text-sm">{{ item.symbol_name }}</span>
+</div>
+<pre>{{ item.pattern_text }}</pre>
+<form class="delete-form mt-2" method="post" action="/delete-pattern/{{ item.id }}"><button class="text-red-700 underline">Удалить из коллекции</button></form>
+</div>
+{% endfor %}
+</div>
+</section>
+{% endif %}
+{% else %}
+<div class="bg-amber-100 border-2 border-dashed border-orange-700 rounded p-5 text-center">
+<strong>Коллекция мастера доступна после входа.</strong><br>
+<a class="underline text-orange-800 font-bold" href="/login">Войти</a> или <a class="underline text-orange-800 font-bold" href="/register">зарегистрироваться</a>
+</div>
+{% endif %}
+</main>
+<div class="folk-strip mt-8"></div>
+
+<script src="{{ url_for('static', filename='script.js') }}"></script>
+</body>
+</html>

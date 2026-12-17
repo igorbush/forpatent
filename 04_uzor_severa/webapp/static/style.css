@@ -1,0 +1,29 @@
+body {
+  font-family: Georgia, serif;
+}
+
+.delete-form {
+  display: inline;
+}
+
+.field {
+  border: 2px solid rgb(154, 52, 18);
+  border-radius: 4px;
+  padding: 8px 10px;
+  background: white;
+  width: 100%;
+}
+
+.folk-strip {
+  background: repeating-linear-gradient(90deg, rgb(194, 65, 12) 0 18px, rgb(250, 204, 21) 18px 28px, rgb(63, 98, 18) 28px 46px, rgb(255, 247, 232) 46px 56px);
+  height: 14px;
+}
+
+.pattern-frame {
+  background: rgb(255, 247, 232);
+  border: 6px double rgb(154, 52, 18);
+  padding: 16px;
+  overflow-x: auto;
+  font-size: 20px;
+  line-height: 1.35;
+}

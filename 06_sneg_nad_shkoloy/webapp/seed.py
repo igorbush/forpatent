@@ -1,0 +1,21 @@
+from .extensions import db
+from .models import Hazard, User
+
+
+def seed_data():
+    demo = User.query.filter_by(username="demo").first()
+    if demo is None:
+        demo = User(username="demo")
+        demo.set_password("demo1234")
+        db.session.add(demo)
+        db.session.commit()
+
+    if Hazard.query.count() == 0:
+        rows = [
+            Hazard(reporter_id=demo.id, name="Сосульки над входом", size=8, people=100, lat="61.6680", lon="50.8160", status="Новая"),
+            Hazard(reporter_id=demo.id, name="Наледь у крыльца", size=3, people=80, lat="61.6683", lon="50.8164", status="В работе"),
+            Hazard(reporter_id=demo.id, name="Сугроб у дороги", size=5, people=50, lat="61.6675", lon="50.8155", status="Новая"),
+            Hazard(reporter_id=demo.id, name="Лёд на тротуаре", size=2, people=120, lat="61.6687", lon="50.8170", status="Убрано"),
+        ]
+        db.session.add_all(rows)
+        db.session.commit()

@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>МорозШкола — погодный прогноз</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="min-h-screen bg-gradient-to-b from-sky-400 via-cyan-300 to-blue-900 text-white">
+<header class="sticky top-0 z-40 bg-sky-900/40 backdrop-blur border-b border-white/30" x-data="{open:false}">
+<div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
+<a href="/" class="text-2xl font-black drop-shadow">МорозШкола</a>
+<div class="hidden md:flex items-center gap-3">
+{% if user %}
+<span class="bg-white text-sky-900 px-3 py-1 rounded-full font-bold text-sm">{{ user.username }}</span>
+<a href="/logout" class="underline">Выйти</a>
+{% else %}
+<a href="/login" class="underline">Вход</a>
+<a href="/register" class="bg-white text-sky-900 px-4 py-1.5 rounded-full font-bold">Регистрация</a>
+{% endif %}
+</div>
+<button class="md:hidden underline" @click="open = !open">Меню</button>
+</div>
+<div x-show="open" class="md:hidden px-4 pb-3 space-y-2">
+{% if user %}<p>{{ user.username }}</p><a class="block underline" href="/logout">Выйти</a>
+{% else %}<a class="block underline" href="/login">Вход</a><a class="block underline" href="/register">Регистрация</a>{% endif %}
+</div>
+</header>
+
+<main class="max-w-6xl mx-auto p-4 space-y-5">
+<section class="grid lg:grid-cols-[1fr,340px] gap-5 items-stretch">
+<div class="bg-white/20 backdrop-blur border border-white/50 rounded-3xl p-6 shadow-2xl">
+<p class="uppercase tracking-widest text-white/80 text-sm font-bold">Ощущаемая температура сейчас</p>
+<div id="feels-big" class="text-[96px] leading-none font-black drop-shadow mt-2">{% if result %}{{ result.feels }}°{% else %}-33°{% endif %}</div>
+<p class="text-white/85 max-w-xl">Введите температуру и ветер — браузер сразу пересчитает ощущение холода, а сервер даст объяснимый вывод и после входа сохранит проверку в историю. Решение о занятиях принимают школа и родители.</p>
+{% if result %}
+<div class="mt-4 rounded-2xl p-4 font-bold {% if result.advice == 'Остаться дома' %}bg-red-600{% elif result.advice.startswith('Очень') %}bg-amber-500 text-stone-900{% else %}bg-emerald-600{% endif %}">
+{{ result.city }}: {{ result.advice }}
+<span class="block text-sm font-normal mt-1">{{ result.temp }}°C · ветер {{ result.wind }} м/с · группа: {{ result.age_group }} · {% if result.saved %}сохранено в историю{% else %}без сохранения — нет входа{% endif %}</span>
+</div>
+{% endif %}
+</div>
+
+<div class="bg-white rounded-3xl shadow-2xl p-5 text-sky-950">
+<h2 class="text-xl font-black mb-3">Прогноз вручную</h2>
+<form method="post" action="/calculate" class="space-y-3">
+<input name="city" class="field" placeholder="Город или посёлок" value="Сыктывкар">
+<label class="block text-sm font-bold">Температура, °C<input id="temp-input" name="temp" type="number" class="field mt-1" value="-30"></label>
+<label class="block text-sm font-bold">Ветер, м/с<input id="wind-input" name="wind" type="number" min="0" class="field mt-1" value="10"></label>
+<select name="age_group" class="field">
+<option value="младшая">Младшая группа</option>
+<option value="средняя" selected>Средняя группа</option>
+<option value="старшая">Старшая группа</option>
+</select>
+<p>Ощущается как: <strong id="feels-live" class="bg-sky-100 border border-sky-700 rounded px-2 py-0.5">-33</strong> °C</p>
+<button class="w-full bg-sky-700 hover:bg-sky-600 text-white font-black py-2.5 rounded-xl">Рассчитать{% if user %} и сохранить{% endif %}</button>
+</form>
+{% if not user %}<p class="text-sm mt-3 bg-yellow-100 border border-yellow-600 rounded p-2">История доступна после <a class="underline font-bold" href="/login">входа</a>.</p>{% endif %}
+</div>
+</section>
+
+{% if user %}
+<section class="grid md:grid-cols-3 gap-4">
+<div class="bg-white/20 backdrop-blur border border-white/40 rounded-3xl p-5 text-center"><div class="text-4xl font-black">{{ history|length }}</div><p>проверок в истории</p></div>
+<div class="bg-white/20 backdrop-blur border border-white/40 rounded-3xl p-5 text-center"><div class="text-4xl font-black">{{ min_feels }}°</div><p>самая низкая ощущаемая</p></div>
+<div class="bg-white/20 backdrop-blur border border-white/40 rounded-3xl p-5 text-center"><div class="text-4xl font-black text-red-200">{{ dangerous }}</div><p>выводов «Остаться дома»</p></div>
+</section>
+
+<section class="bg-white rounded-3xl shadow-2xl p-5 text-sky-950">
+<h2 class="text-xl font-black mb-3">Моя погодная история</h2>
+<div class="overflow-x-auto">
+<table class="w-full text-sm">
+<thead><tr class="text-left border-b-2 border-sky-700"><th class="py-2">Город</th><th>Темп.</th><th>Ветер</th><th>Ощущается</th><th>Группа</th><th>Вывод</th><th></th></tr></thead>
+<tbody>
+{% for row in history %}
+<tr class="border-b">
+<td class="py-2 font-bold">{{ row.city }}</td><td>{{ row.temp }}°</td><td>{{ row.wind }}</td><td><span class="bg-sky-100 border border-sky-700 rounded px-2">{{ row.feels }}°</span></td><td>{{ row.age_group }}</td><td>{{ row.advice }}</td>
+<td><form class="delete-form" method="post" action="/delete/{{ row.id }}"><button class="text-red-700 underline">удалить</button></form></td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+</section>
+{% endif %}
+</main>
+
+<script src="{{ url_for('static', filename='script.js') }}"></script>
+</body>
+</html>

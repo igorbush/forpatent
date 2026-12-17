@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>{% if mode == "register" %}Регистрация{% else %}Вход{% endif %} — МорозШкола</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="min-h-screen bg-gradient-to-b from-sky-400 via-cyan-300 to-blue-800 text-white">
+<header class="px-4 py-3 flex justify-between max-w-6xl mx-auto">
+<a href="/" class="text-2xl font-black drop-shadow">МорозШкола</a>
+<span class="text-white/80 text-sm mt-1">погодный вход</span>
+</header>
+<main class="max-w-md mx-auto p-4 mt-8">
+<div class="bg-white/20 backdrop-blur border border-white/50 rounded-3xl shadow-2xl p-6">
+<div class="text-6xl text-center mb-2">−30°</div>
+<h1 class="text-2xl font-black text-center mb-4">{% if mode == "register" %}Регистрация{% else %}Вход{% endif %}</h1>
+{% if error %}<div class="bg-red-500/90 rounded p-3 mb-4 font-bold">{{ error }}</div>{% endif %}
+<form method="post" class="space-y-4">
+<label class="block font-bold">Логин<input name="username" class="field mt-1" required></label>
+<label class="block font-bold">Пароль<input name="password" type="password" class="field mt-1" required></label>
+<button class="w-full bg-white text-sky-900 font-black py-2.5 rounded-xl hover:bg-sky-100">{% if mode == "register" %}Создать аккаунт{% else %}Войти{% endif %}</button>
+</form>
+{% if mode == "register" %}
+<p class="mt-4 text-center">Уже есть аккаунт? <a class="underline font-bold" href="/login">Войти</a></p>
+{% else %}
+<p class="mt-4 text-center">Нет аккаунта? <a class="underline font-bold" href="/register">Регистрация</a></p>
+<p class="text-white/70 text-sm mt-2 text-center">Демо: demo / demo1234</p>
+{% endif %}
+</div>
+</main>
+</body>
+</html>

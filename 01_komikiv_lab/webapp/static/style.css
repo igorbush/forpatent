@@ -1,0 +1,23 @@
+body {
+  font-family: Georgia, serif;
+}
+
+[x-cloak] {
+  display: none !important;
+}
+
+.notebook {
+  background: repeating-linear-gradient(to bottom, transparent 0, transparent 31px, rgb(231, 221, 196) 32px);
+}
+
+.delete-form {
+  display: inline;
+}
+
+.field {
+  border: 2px solid rgb(120, 113, 80);
+  border-radius: 6px;
+  padding: 8px 10px;
+  background: white;
+  width: 100%;
+}

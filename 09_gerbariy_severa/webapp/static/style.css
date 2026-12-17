@@ -1,0 +1,24 @@
+body {
+  font-family: Georgia, serif;
+}
+
+.delete-form {
+  display: inline;
+}
+
+.field {
+  border: 1px solid rgb(120, 113, 80);
+  border-radius: 6px;
+  padding: 8px 10px;
+  background: white;
+  width: 100%;
+}
+
+.herbarium-sheet {
+  background: rgb(253, 251, 240);
+  border: 2px dashed rgb(120, 113, 80);
+}
+
+[x-cloak] {
+  display: none !important;
+}

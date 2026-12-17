@@ -1,0 +1,39 @@
+body {
+  font-family: Arial, sans-serif;
+}
+
+.delete-form {
+  display: inline;
+}
+
+.neon-card {
+  box-shadow: 0 0 24px rgb(139, 92, 246);
+}
+
+.bar-bg {
+  width: 320px;
+  height: 16px;
+  background: rgb(55, 48, 80);
+  border-radius: 999px;
+  margin: 10px 0;
+  overflow: hidden;
+}
+
+#password-bar {
+  width: 0;
+  height: 16px;
+  background: rgb(52, 211, 153);
+}
+
+.field {
+  border: 1px solid rgb(167, 139, 250);
+  border-radius: 8px;
+  padding: 9px 10px;
+  background: rgb(30, 27, 75);
+  color: white;
+  width: 100%;
+}
+
+[x-cloak] {
+  display: none !important;
+}

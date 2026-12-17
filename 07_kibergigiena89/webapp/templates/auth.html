@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>{% if mode == "register" %}Новый игрок{% else %}Вход игрока{% endif %} — КиберГигиена 89</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="bg-indigo-950 text-white min-h-screen" style="background-image: radial-gradient(circle at 20% 20%, rgb(109, 40, 217) 0, transparent 35%), radial-gradient(circle at 85% 15%, rgb(236, 72, 153) 0, transparent 30%);">
+<header class="px-4 py-4 max-w-6xl mx-auto flex justify-between">
+<a href="/" class="text-2xl font-black">КиберГигиена <span class="text-pink-400">89</span></a>
+<span class="text-violet-300 text-sm mt-1">player login</span>
+</header>
+<main class="max-w-md mx-auto p-4 mt-8">
+<div class="neon-card bg-indigo-900/90 border-2 border-violet-500 rounded-3xl p-6">
+<div class="text-center text-5xl mb-2">🎮</div>
+<h1 class="text-2xl font-black text-center">{% if mode == "register" %}Новый игрок{% else %}Вход игрока{% endif %}</h1>
+{% if error %}<div class="bg-red-600 rounded p-3 my-4 font-bold">{{ error }}</div>{% endif %}
+<form method="post" class="space-y-4 mt-4">
+<label class="block font-bold">Логин<input name="username" class="field mt-1" required></label>
+<label class="block font-bold">Пароль<input name="password" type="password" class="field mt-1" required></label>
+<button class="w-full bg-pink-600 hover:bg-pink-500 font-black py-2.5 rounded-xl">{% if mode == "register" %}Создать аккаунт{% else %}Играть{% endif %}</button>
+</form>
+{% if mode == "register" %}
+<p class="mt-4 text-center">Уже игрок? <a class="underline text-pink-300" href="/login">Войти</a></p>
+{% else %}
+<p class="mt-4 text-center">Новенький? <a class="underline text-pink-300" href="/register">Регистрация</a></p>
+<p class="text-violet-300 text-sm mt-2 text-center">Демо: demo / demo1234</p>
+{% endif %}
+</div>
+</main>
+</body>
+</html>

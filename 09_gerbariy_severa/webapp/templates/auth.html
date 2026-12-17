@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>{% if mode == "register" %}Новая этикетка{% else %}Подпись коллекционера{% endif %} — Гербарий Севера</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="bg-stone-200 min-h-screen text-stone-800">
+<header class="max-w-6xl mx-auto px-4 py-4 flex justify-between items-center">
+<a href="/" class="text-2xl font-bold text-emerald-950">Гербарий Севера</a>
+<span class="text-sm tracking-widest uppercase text-stone-500">коллекция · этикетка</span>
+</header>
+<main class="max-w-md mx-auto p-4">
+<div class="herbarium-sheet rounded shadow-xl p-6 relative">
+<div class="absolute top-3 right-3 rotate-6 border-2 border-emerald-800 text-emerald-800 rounded px-2 py-1 text-xs font-bold bg-white/70">СЕВЕР</div>
+<h1 class="text-2xl font-bold text-emerald-950">{% if mode == "register" %}Новая этикетка{% else %}Подпись коллекционера{% endif %}</h1>
+{% if error %}<div class="bg-red-100 border border-red-700 text-red-800 rounded p-3 my-4">{{ error }}</div>{% endif %}
+<form method="post" class="space-y-4">
+<label class="block font-bold">Логин<input name="username" class="field mt-1" required></label>
+<label class="block font-bold">Пароль<input name="password" type="password" class="field mt-1" required></label>
+<button class="w-full bg-emerald-900 hover:bg-emerald-800 text-white font-bold py-2 rounded">{% if mode == "register" %}Создать аккаунт{% else %}Войти{% endif %}</button>
+</form>
+{% if mode == "register" %}
+<p class="mt-4">Уже коллекционер? <a class="underline text-emerald-900" href="/login">Войти</a></p>
+{% else %}
+<p class="mt-4">Нет коллекции? <a class="underline text-emerald-900" href="/register">Регистрация</a></p>
+<p class="text-sm text-stone-500 mt-2">Демо: demo / demo1234</p>
+{% endif %}
+</div>
+</main>
+</body>
+</html>
