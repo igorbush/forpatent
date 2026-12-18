@@ -420,6 +420,8 @@ def seed_data():
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#022c22">
 <title>{% if mode == "register" %}Новая этикетка{% else %}Подпись коллекционера{% endif %} — Гербарий Севера</title>
 <script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
 <script defer src="{{ url_for('static', filename='vendor/alpine.js') }}"></script>
@@ -459,6 +461,8 @@ def seed_data():
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#022c22">
 <title>Гербарий Севера — коллекция растений</title>
 <script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
 <script defer src="{{ url_for('static', filename='vendor/alpine.js') }}"></script>
@@ -481,15 +485,15 @@ def seed_data():
 <button class="md:hidden underline" @click="open = !open">Меню</button>
 </div>
 <div x-show="open" class="md:hidden px-4 pb-3 space-y-2">
-{% if user %}<p>{{ user.username }} · в наблюдениях {{ favorite_ids|length }}</p><a class="block underline" href="/logout">Выйти</a>
-{% else %}<a class="block underline" href="/login">Вход</a><a class="block underline" href="/register">Регистрация</a>{% endif %}
+{% if user %}<p>{{ user.username }} · в наблюдениях {{ favorite_ids|length }}</p><a class="block underline py-3" href="/logout">Выйти</a>
+{% else %}<a class="block underline py-3" href="/login">Вход</a><a class="block underline py-3" href="/register">Регистрация</a>{% endif %}
 </div>
 </header>
 
 <main class="max-w-6xl mx-auto p-4 space-y-6">
 <section class="text-center py-4">
 <p class="tracking-[0.35em] uppercase text-emerald-800 text-sm font-bold">Тундра · лес · болото</p>
-<h1 class="text-5xl font-bold text-emerald-950 mt-2">Листы северной коллекции</h1>
+<h1 class="text-4xl sm:text-5xl font-bold text-emerald-950 mt-2">Листы северной коллекции</h1>
 <p class="text-stone-600 mt-3 max-w-2xl mx-auto">Выберите признаки растения — карточки будут сужаться прямо в браузере и после отправки формы на сервере.</p>
 </section>
 
@@ -532,7 +536,7 @@ def seed_data():
 <h2 class="text-2xl font-bold text-emerald-950">Определи по фотографии</h2>
 <p class="text-stone-600 mt-1">Загрузите фото растения с телефона. Программа посчитает главные цвета на снимке без нейросетей и подберёт похожие виды из нашей базы.</p>
 <form method="post" action="/identify-photo" enctype="multipart/form-data" class="flex flex-wrap gap-3 items-end mt-4">
-<label class="block font-bold text-sm flex-1 min-w-64">Фотография растения<input type="file" name="photo" accept="image/*" capture="environment" class="field mt-1" required></label>
+<label class="block font-bold text-sm flex-1 min-w-56">Фотография растения<input type="file" name="photo" accept="image/*" capture="environment" class="field mt-1" required></label>
 <button class="bg-emerald-900 text-white font-bold px-5 py-2 rounded">Определить по фото</button>
 </form>
 {% if photo_result %}
@@ -606,6 +610,8 @@ def seed_data():
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#022c22">
 <title>{{ plant.name }} — лист гербария</title>
 <script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
 <script defer src="{{ url_for('static', filename='vendor/alpine.js') }}"></script>
@@ -683,6 +689,23 @@ body {
 
 [x-cloak] {
   display: none !important;
+}
+
+@media (max-width: 767px) {
+  html, body {
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+  input:not([type="checkbox"]):not([type="radio"]), select, textarea {
+    font-size: 16px;
+    min-height: 48px;
+  }
+  button {
+    min-height: 44px;
+  }
+  img {
+    max-width: 100%;
+  }
 }
 
 

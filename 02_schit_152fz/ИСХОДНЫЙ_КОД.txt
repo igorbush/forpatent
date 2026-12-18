@@ -395,6 +395,8 @@ def seed_data():
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#020617">
 <title>{% if mode == "register" %}Новый оператор{% else %}Вход оператора{% endif %} — Щит 152-ФЗ</title>
 <script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
 <script defer src="{{ url_for('static', filename='vendor/alpine.js') }}"></script>
@@ -433,6 +435,8 @@ def seed_data():
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#020617">
 <title>Щит 152-ФЗ — консоль проверки</title>
 <script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
 <script defer src="{{ url_for('static', filename='vendor/alpine.js') }}"></script>
@@ -456,8 +460,8 @@ def seed_data():
 <button class="md:hidden" @click="open = !open">Меню</button>
 </div>
 <div x-show="open" class="md:hidden px-4 pb-3 space-y-2">
-{% if user %}<p>{{ user.username }}</p><a class="block underline" href="/logout">Выйти</a>
-{% else %}<a class="block underline" href="/login">Вход</a><a class="block underline" href="/register">Регистрация</a>{% endif %}
+{% if user %}<p>{{ user.username }}</p><a class="block underline py-3" href="/logout">Выйти</a>
+{% else %}<a class="block underline py-3" href="/login">Вход</a><a class="block underline py-3" href="/register">Регистрация</a>{% endif %}
 </div>
 </header>
 
@@ -474,9 +478,9 @@ def seed_data():
 <h2 class="text-red-400 font-bold mb-3">Входящий документ</h2>
 <form method="post" action="/check">
 <textarea id="text-input" name="text" rows="9" class="field-dark font-mono" placeholder="Вставьте текст...">{{ text }}</textarea>
-<div class="flex items-center justify-between mt-3">
+<div class="flex flex-wrap items-center justify-between gap-2 mt-3">
 <span class="text-slate-400">символов: <span id="char-count" class="text-emerald-300">0</span></span>
-<div class="flex gap-2">
+<div class="flex flex-wrap gap-2">
 <button type="button" id="demo-text" class="border border-emerald-600 text-emerald-300 px-3 py-2 rounded">Учебный текст</button>
 <button type="button" id="clear-text" class="border border-slate-600 text-slate-300 px-3 py-2 rounded">Очистить</button>
 <button class="bg-red-700 hover:bg-red-600 text-white px-4 py-2 rounded font-bold">Сканировать →</button>
@@ -536,7 +540,7 @@ def seed_data():
 <div class="bg-slate-900 border border-slate-800 rounded-lg p-5">
 <h2 class="font-bold text-emerald-300 mb-3">Журнал оператора: {{ user.username }}</h2>
 <div class="overflow-x-auto">
-<table class="w-full text-sm">
+<table class="w-full text-sm min-w-[620px]">
 <thead><tr class="text-left text-slate-400 border-b border-slate-700"><th class="py-2">ID</th><th>Всего</th><th>Телефоны</th><th>Почты</th><th>Даты</th><th>СНИЛС</th><th>Время</th><th></th></tr></thead>
 <tbody>
 {% for row in history %}
@@ -584,6 +588,23 @@ body {
   border-radius: 6px;
   padding: 10px;
   width: 100%;
+}
+
+@media (max-width: 767px) {
+  html, body {
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+  input:not([type="checkbox"]):not([type="radio"]), select, textarea {
+    font-size: 16px;
+    min-height: 48px;
+  }
+  button {
+    min-height: 44px;
+  }
+  img {
+    max-width: 100%;
+  }
 }
 
 

@@ -567,6 +567,8 @@ def delete_favorite(favorite_id):
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#052e16">
 <title>{% if mode == "register" %}Регистрация{% else %}Вход{% endif %} — КомиТропа</title>
 <script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
 <script defer src="{{ url_for('static', filename='vendor/alpine.js') }}"></script>
@@ -604,6 +606,8 @@ def delete_favorite(favorite_id):
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#052e16">
 <title>КомиТропа — карта маршрутов Коми</title>
 <script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
 <link rel="stylesheet" href="{{ url_for('static', filename='vendor/leaflet.css') }}">
@@ -626,14 +630,14 @@ def delete_favorite(favorite_id):
 <button class="md:hidden" @click="open = !open">Меню</button>
 </div>
 <div x-show="open" class="md:hidden px-4 pb-3 space-y-2">
-{% if user %}<p>{{ user.username }}</p><a class="block underline" href="/logout">Выйти</a>
-{% else %}<a class="block underline" href="/login">Вход</a><a class="block underline" href="/register">Регистрация</a>{% endif %}
+{% if user %}<p>{{ user.username }}</p><a class="block underline py-3" href="/logout">Выйти</a>
+{% else %}<a class="block underline py-3" href="/login">Вход</a><a class="block underline py-3" href="/register">Регистрация</a>{% endif %}
 </div>
 </header>
 
 <main class="max-w-7xl mx-auto p-4 space-y-5">
 <div class="grid lg:grid-cols-[1fr,380px] gap-5">
-<section class="bg-white rounded-2xl shadow-xl p-4">
+<section class="bg-white rounded-2xl shadow-xl p-4 order-2 lg:order-1">
 <div class="flex flex-wrap justify-between items-center gap-2 mb-3">
 <h1 class="text-2xl font-black text-green-950">Карта Коми</h1>
 <span class="text-xs bg-yellow-100 border border-yellow-600 rounded px-2 py-1">учебные координаты и расстояния</span>
@@ -642,7 +646,7 @@ def delete_favorite(favorite_id):
 <p id="map-warning" style="display:none" class="mt-2 bg-yellow-100 border border-yellow-600 rounded p-2 text-sm font-bold text-yellow-900">Подложка карты не загрузилась (нет интернета). Точки и маршрут всё равно показаны на сером фоне.</p>
 </section>
 
-<aside class="space-y-4">
+<aside class="space-y-4 order-1 lg:order-2">
 <div class="bg-green-900 text-white rounded-2xl shadow-xl p-5">
 <h2 class="text-xl font-bold">Проложить маршрут</h2>
 <form id="route-form" method="get" class="mt-4 space-y-3">
@@ -713,7 +717,7 @@ def delete_favorite(favorite_id):
 <section class="bg-white rounded-2xl shadow p-5">
 <h2 class="text-xl font-black mb-3">Дороги в базе</h2>
 <div class="overflow-x-auto">
-<table class="w-full text-sm">
+<table class="w-full text-sm min-w-[620px]">
 <thead><tr class="text-left border-b-2 border-green-800"><th class="py-2">Откуда</th><th>Куда</th><th>Км</th><th>Сезоны</th><th>Опасность</th><th></th></tr></thead>
 <tbody>
 {% for route in routes %}
@@ -780,6 +784,8 @@ window.routePath = {{ route_path|tojson }};
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#052e16">
 <title>Памятка маршрута — КомиТропа</title>
 <script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
@@ -849,13 +855,30 @@ body {
 }
 
 #map {
-  height: 420px;
+  height: clamp(280px, 55vh, 420px);
   border-radius: 12px;
   border: 2px solid rgb(22, 101, 52);
 }
 
 [x-cloak] {
   display: none !important;
+}
+
+@media (max-width: 767px) {
+  html, body {
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+  input:not([type="checkbox"]):not([type="radio"]), select, textarea {
+    font-size: 16px;
+    min-height: 48px;
+  }
+  button {
+    min-height: 44px;
+  }
+  img {
+    max-width: 100%;
+  }
 }
 
 

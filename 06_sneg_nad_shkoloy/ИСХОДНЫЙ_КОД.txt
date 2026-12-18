@@ -440,6 +440,8 @@ def seed_data():
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1c1917">
 <title>{% if mode == "register" %}Регистрация{% else %}Вход{% endif %} — СнегНадШколой</title>
 <script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
 <script defer src="{{ url_for('static', filename='vendor/alpine.js') }}"></script>
@@ -479,6 +481,8 @@ def seed_data():
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1c1917">
 <title>СнегНадШколой — предупреждающая доска</title>
 <script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
 <link rel="stylesheet" href="{{ url_for('static', filename='vendor/leaflet.css') }}">
@@ -502,8 +506,8 @@ def seed_data():
 <button class="md:hidden underline" @click="open = !open">Меню</button>
 </div>
 <div x-show="open" class="md:hidden px-4 pb-3 space-y-2">
-{% if user %}<p>{{ user.username }}</p><a class="block underline" href="/logout">Выйти</a>
-{% else %}<a class="block underline" href="/login">Вход</a><a class="block underline" href="/register">Регистрация</a>{% endif %}
+{% if user %}<p>{{ user.username }}</p><a class="block underline py-3" href="/logout">Выйти</a>
+{% else %}<a class="block underline py-3" href="/login">Вход</a><a class="block underline py-3" href="/register">Регистрация</a>{% endif %}
 </div>
 </header>
 
@@ -535,10 +539,10 @@ def seed_data():
 </div>
 
 <div class="grid lg:grid-cols-[1fr,360px] gap-5">
-<section class="space-y-3">
+<section class="space-y-3 order-2 lg:order-1">
 {% for item in hazards %}
-<article class="bg-white border-2 border-stone-900 rounded-xl shadow p-4 flex gap-4">
-<div class="text-center min-w-20">
+<article class="bg-white border-2 border-stone-900 rounded-xl shadow p-4 flex flex-col sm:flex-row gap-4">
+<div class="text-center sm:min-w-20">
 <div class="text-3xl font-black {% if item.risk >= 300 %}text-red-700{% elif item.risk > 0 %}text-amber-600{% else %}text-emerald-700{% endif %}">{{ item.risk }}</div>
 <div class="text-xs font-bold uppercase">риск</div>
 </div>
@@ -568,22 +572,22 @@ def seed_data():
 {% endfor %}
 </section>
 
-<aside class="space-y-4 h-fit lg:sticky lg:top-24">
-<div class="bg-white border-2 border-stone-900 rounded-xl shadow p-3">
+<aside class="flex flex-col gap-4 h-fit lg:sticky lg:top-24 order-1 lg:order-2">
+<div class="bg-white border-2 border-stone-900 rounded-xl shadow p-3 order-2 lg:order-1">
 <h2 class="font-black mb-2 px-1">Точки на карте школы</h2>
 <div id="map"></div>
 <p id="map-warning" style="display:none" class="mt-2 bg-yellow-100 border-2 border-stone-900 rounded p-2 text-sm font-bold">Подложка карты не загрузилась (нет интернета). Точки всё равно показаны на сером фоне.</p>
 </div>
 {% if user %}
-<div class="bg-yellow-200 border-2 border-stone-900 rounded-xl shadow p-4">
+<div class="bg-yellow-200 border-2 border-stone-900 rounded-xl shadow p-4 order-1 lg:order-2">
 <h2 class="font-black mb-3">Сообщить об опасности</h2>
 <form method="post" action="/add" enctype="multipart/form-data" class="space-y-2">
 <input name="name" class="field" placeholder="Название точки" required>
 <label class="block text-sm font-bold">Фото с телефона<input type="file" name="photo" accept="image/*" capture="environment" class="field mt-1"></label>
 <p class="text-xs">Если в фото есть GPS, координаты подставятся автоматически. Без GPS можно ввести их вручную ниже.</p>
 <div class="grid grid-cols-2 gap-2">
-<input id="size-input" name="size" type="number" min="1" max="10" value="3" class="field">
-<input id="people-input" name="people" type="number" min="1" value="50" class="field">
+<input id="size-input" name="size" type="number" inputmode="decimal" min="1" max="10" value="3" class="field">
+<input id="people-input" name="people" type="number" inputmode="decimal" min="1" value="50" class="field">
 </div>
 <input name="lat" class="field" placeholder="Широта, например 61.6680">
 <input name="lon" class="field" placeholder="Долгота, например 50.8160">
@@ -592,7 +596,7 @@ def seed_data():
 </form>
 </div>
 {% else %}
-<div class="bg-white border-2 border-dashed border-stone-900 rounded-xl p-4">
+<div class="bg-white border-2 border-dashed border-stone-900 rounded-xl p-4 order-1 lg:order-2">
 <strong>Сообщать об опасности может команда после входа.</strong><br>
 <a class="underline font-bold" href="/login">Войти</a> · <a class="underline font-bold" href="/register">Регистрация</a>
 </div>
@@ -637,13 +641,30 @@ body {
 }
 
 #map {
-  height: 300px;
+  height: clamp(240px, 45vh, 300px);
   border-radius: 10px;
   border: 2px solid rgb(23, 23, 23);
 }
 
 [x-cloak] {
   display: none !important;
+}
+
+@media (max-width: 767px) {
+  html, body {
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+  input:not([type="checkbox"]):not([type="radio"]), select, textarea {
+    font-size: 16px;
+    min-height: 48px;
+  }
+  button {
+    min-height: 44px;
+  }
+  img {
+    max-width: 100%;
+  }
 }
 
 

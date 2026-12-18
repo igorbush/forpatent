@@ -27,3 +27,27 @@ body {
   font-size: 20px;
   line-height: 1.35;
 }
+
+@media (max-width: 767px) {
+  html, body {
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+  input:not([type="checkbox"]):not([type="radio"]), select, textarea {
+    font-size: 16px;
+    min-height: 48px;
+  }
+  button {
+    min-height: 44px;
+  }
+  img {
+    max-width: 100%;
+  }
+  .pattern-frame {
+    font-size: 13px;
+    padding: 10px;
+  }
+  .pattern-frame pre {
+    font-size: 13px;
+  }
+}

@@ -324,6 +324,8 @@ def forget_word(word_id):
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#78350f">
 <title>{% if mode == "register" %}Новая страница тетради{% else %}Вход в тетрадь{% endif %} — КомиКыв.Лаб</title>
 <script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
 <script defer src="{{ url_for('static', filename='vendor/alpine.js') }}"></script>
@@ -361,6 +363,8 @@ def forget_word(word_id):
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#78350f">
 <title>КомиКыв.Лаб — тетрадь слов</title>
 <script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
 <script defer src="{{ url_for('static', filename='vendor/alpine.js') }}"></script>
@@ -383,13 +387,13 @@ def forget_word(word_id):
 <button class="md:hidden underline" @click="open = !open">Меню</button>
 </div>
 <div x-show="open" class="md:hidden px-4 pb-3 space-y-2">
-{% if user %}<p>{{ user.username }} · выучено {{ known_ids|length }}</p><a class="block underline" href="/logout">Выйти</a>
-{% else %}<a class="block underline" href="/login">Вход</a><a class="block underline" href="/register">Регистрация</a>{% endif %}
+{% if user %}<p>{{ user.username }} · выучено {{ known_ids|length }}</p><a class="block underline py-3" href="/logout">Выйти</a>
+{% else %}<a class="block underline py-3" href="/login">Вход</a><a class="block underline py-3" href="/register">Регистрация</a>{% endif %}
 </div>
 </header>
 
 <main class="max-w-6xl mx-auto p-4 grid lg:grid-cols-[300px,1fr] gap-5">
-<aside class="notebook bg-white border-2 border-amber-800 rounded shadow p-4 h-fit">
+<aside class="notebook bg-white border-2 border-amber-800 rounded shadow p-4 h-fit order-2 lg:order-1">
 <h2 class="text-xl font-bold text-amber-900 mb-3">Словарная страница · {{ total_count }}</h2>
 <form method="get" class="flex gap-2 mb-2">
 <input name="q" class="field" placeholder="Поиск слова или перевода" value="{{ query }}">
@@ -429,11 +433,11 @@ def forget_word(word_id):
 {% endif %}
 </aside>
 
-<section>
+<section class="order-1 lg:order-2">
 <div class="notebook bg-white border-2 border-amber-800 rounded shadow-xl p-6" x-data="{show:false}">
 <p class="text-sm uppercase tracking-widest text-amber-700">Карточка слова · страница выбрана педагогом или вами</p>
 {% if selected %}
-<h1 class="text-5xl font-bold text-amber-900 my-4">{{ selected.komi }}</h1>
+<h1 class="text-4xl sm:text-5xl font-bold text-amber-900 my-4 break-words">{{ selected.komi }}</h1>
 <button class="bg-amber-100 border border-amber-800 px-4 py-2 rounded font-bold" @click="show = !show">
 <span x-show="!show">Показать перевод и формы</span>
 <span x-show="show">Скрыть</span>
@@ -480,7 +484,7 @@ def forget_word(word_id):
 <div class="flex justify-between font-bold text-amber-900"><span>Осталось: <span id="sprint-timer">60</span> сек</span><span>Знаю: <span id="sprint-score">0</span></span><span>Пройдено: <span id="sprint-done">0</span></span></div>
 <div class="h-4 bg-amber-100 border border-amber-800 rounded-full mt-2 overflow-hidden"><div id="sprint-bar" class="h-4 bg-amber-700" style="width:0%"></div></div>
 <div id="sprint-word" class="text-5xl font-bold text-center text-amber-950 py-8">...</div>
-<div class="flex justify-center gap-3">
+<div class="flex flex-wrap justify-center gap-3">
 <button id="sprint-know" type="button" class="bg-emerald-800 text-white font-bold px-5 py-2.5 rounded">Знаю слово</button>
 <button id="sprint-repeat" type="button" class="bg-stone-700 text-white font-bold px-5 py-2.5 rounded">Повторить позже</button>
 </div>
@@ -526,6 +530,23 @@ body {
   padding: 8px 10px;
   background: white;
   width: 100%;
+}
+
+@media (max-width: 767px) {
+  html, body {
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+  input:not([type="checkbox"]):not([type="radio"]), select, textarea {
+    font-size: 16px;
+    min-height: 48px;
+  }
+  button {
+    min-height: 44px;
+  }
+  img {
+    max-width: 100%;
+  }
 }
 
 

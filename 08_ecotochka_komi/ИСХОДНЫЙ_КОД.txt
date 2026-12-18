@@ -416,6 +416,8 @@ def seed_data():
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#064e3b">
 <title>{% if mode == "register" %}Регистрация{% else %}Вход{% endif %} — ЭкоТочка Коми</title>
 <script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
 <script defer src="{{ url_for('static', filename='vendor/alpine.js') }}"></script>
@@ -454,6 +456,8 @@ def seed_data():
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#064e3b">
 <title>ЭкоТочка Коми — эко-дашборд</title>
 <script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
 <script defer src="{{ url_for('static', filename='vendor/alpine.js') }}"></script>
@@ -475,8 +479,8 @@ def seed_data():
 <button class="md:hidden underline" @click="open = !open">Меню</button>
 </div>
 <div x-show="open" class="md:hidden px-4 pb-3 space-y-2">
-{% if user %}<p>{{ user.username }}</p><a class="block underline" href="/logout">Выйти</a>
-{% else %}<a class="block underline" href="/login">Вход</a><a class="block underline" href="/register">Регистрация</a>{% endif %}
+{% if user %}<p>{{ user.username }}</p><a class="block underline py-3" href="/logout">Выйти</a>
+{% else %}<a class="block underline py-3" href="/login">Вход</a><a class="block underline py-3" href="/register">Регистрация</a>{% endif %}
 </div>
 </header>
 
@@ -492,6 +496,7 @@ def seed_data():
 <div class="text-6xl font-black text-emerald-800">{{ total }}</div>
 <p class="font-bold">точек сейчас в реестре</p>
 <p class="text-sm text-stone-500 mt-1">статусы скоро обновит команда после входа</p>
+{% if user %}<a href="#add-form" class="inline-block mt-3 bg-emerald-700 text-white font-bold px-4 py-2 rounded-full">＋ Точка из фото</a>{% endif %}
 </div>
 </section>
 
@@ -558,7 +563,7 @@ def seed_data():
 </section>
 
 {% if user %}
-<section class="bg-white border-2 border-emerald-700 rounded-3xl shadow-xl p-5">
+<section id="add-form" class="bg-white border-2 border-emerald-700 rounded-3xl shadow-xl p-5 scroll-mt-24">
 <h2 class="text-xl font-black mb-3">🌿 Сообщить о новой точке</h2>
 <form method="post" action="/add" enctype="multipart/form-data" class="grid md:grid-cols-4 gap-3">
 <input name="name" class="field" placeholder="Название точки" required>
@@ -566,7 +571,7 @@ def seed_data():
 <p class="text-xs md:col-span-4">Если в фото есть GPS, координаты подставятся автоматически. Без GPS их можно ввести вручную ниже.</p>
 <input name="district" class="field" placeholder="Район" required>
 <input name="kind" class="field" placeholder="Тип мусора">
-<input name="volume" type="number" min="1" value="1" class="field">
+<input name="volume" type="number" inputmode="decimal" min="1" value="1" class="field">
 <input name="lat" class="field" placeholder="Широта">
 <input name="lon" class="field" placeholder="Долгота">
 <button class="md:col-span-2 bg-emerald-700 hover:bg-emerald-600 text-white font-black py-2 rounded-xl">Добавить точку</button>
@@ -605,6 +610,23 @@ body {
 
 [x-cloak] {
   display: none !important;
+}
+
+@media (max-width: 767px) {
+  html, body {
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+  input:not([type="checkbox"]):not([type="radio"]), select, textarea {
+    font-size: 16px;
+    min-height: 48px;
+  }
+  button {
+    min-height: 44px;
+  }
+  img {
+    max-width: 100%;
+  }
 }
 
 

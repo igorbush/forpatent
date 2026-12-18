@@ -408,6 +408,8 @@ def seed_data():
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#9a3412">
 <title>{% if mode == "register" %}Запись в книгу мастеров{% else %}Вход в мастерскую{% endif %} — Узор Севера</title>
 <script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
 <script defer src="{{ url_for('static', filename='vendor/alpine.js') }}"></script>
@@ -448,6 +450,8 @@ def seed_data():
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#9a3412">
 <title>Узор Севера — мастерская орнаментов</title>
 <script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
 <script defer src="{{ url_for('static', filename='vendor/alpine.js') }}"></script>
@@ -470,8 +474,8 @@ def seed_data():
 <button class="md:hidden underline" @click="open = !open">Меню</button>
 </div>
 <div x-show="open" class="md:hidden px-4 pb-3 space-y-2">
-{% if user %}<p>{{ user.username }}</p><a class="block underline" href="/logout">Выйти</a>
-{% else %}<a class="block underline" href="/login">Вход</a><a class="block underline" href="/register">Регистрация</a>{% endif %}
+{% if user %}<p>{{ user.username }}</p><a class="block underline py-3" href="/logout">Выйти</a>
+{% else %}<a class="block underline py-3" href="/login">Вход</a><a class="block underline py-3" href="/register">Регистрация</a>{% endif %}
 </div>
 </header>
 
@@ -479,7 +483,7 @@ def seed_data():
 <section class="grid lg:grid-cols-2 gap-6 items-center pt-4">
 <div>
 <p class="uppercase tracking-[0.3em] text-orange-700 text-sm font-bold">Ткань · дерево · вышивка</p>
-<h1 class="text-5xl md:text-6xl font-bold leading-tight text-stone-900 mt-2">Собери узор<br><span class="text-orange-700">по правилам предков</span></h1>
+<h1 class="text-4xl sm:text-5xl lg:text-6xl font-bold leading-tight text-stone-900 mt-2">Собери узор<br><span class="text-orange-700">по правилам предков</span></h1>
 <p class="mt-4 text-lg text-stone-600">Выбери символ и высоту полотна. Мастерская соединит главный знак с рекой и покажет готовый раппорт. Сохранение доступно после входа.</p>
 <form method="get" class="mt-5 grid sm:grid-cols-3 gap-3">
 <label class="block text-sm font-bold">Символ
@@ -489,7 +493,7 @@ def seed_data():
 {% endfor %}
 </select></label>
 <label class="block text-sm font-bold">Строк полотна
-<input id="rows-input" name="rows" type="number" min="3" max="9" value="{{ rows }}" class="field mt-1"></label>
+<input id="rows-input" name="rows" type="number" inputmode="decimal" min="3" max="9" value="{{ rows }}" class="field mt-1"></label>
 <button class="self-end bg-orange-700 hover:bg-orange-600 text-white font-bold py-2.5 rounded">Ткать узор</button>
 </form>
 </div>
@@ -534,7 +538,7 @@ def seed_data():
 <select name="symbol_id" class="field">
 {% for symbol in symbols %}<option value="{{ symbol.id }}" {% if selected and symbol.id == selected.id %}selected{% endif %}>{{ symbol.name }}</option>{% endfor %}
 </select>
-<input name="rows" type="number" min="3" max="9" value="{{ rows }}" class="field">
+<input name="rows" type="number" inputmode="decimal" min="3" max="9" value="{{ rows }}" class="field">
 <button class="bg-orange-700 text-white font-bold py-2 rounded">Сохранить в мою коллекцию</button>
 </form>
 </div>
@@ -611,6 +615,30 @@ body {
   overflow-x: auto;
   font-size: 20px;
   line-height: 1.35;
+}
+
+@media (max-width: 767px) {
+  html, body {
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+  input:not([type="checkbox"]):not([type="radio"]), select, textarea {
+    font-size: 16px;
+    min-height: 48px;
+  }
+  button {
+    min-height: 44px;
+  }
+  img {
+    max-width: 100%;
+  }
+  .pattern-frame {
+    font-size: 13px;
+    padding: 10px;
+  }
+  .pattern-frame pre {
+    font-size: 13px;
+  }
 }
 
 

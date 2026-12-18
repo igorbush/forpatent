@@ -412,6 +412,8 @@ def seed_data():
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1e1b4b">
 <title>{% if mode == "register" %}Новый игрок{% else %}Вход игрока{% endif %} — КиберГигиена 89</title>
 <script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
 <script defer src="{{ url_for('static', filename='vendor/alpine.js') }}"></script>
@@ -451,6 +453,8 @@ def seed_data():
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1e1b4b">
 <title>КиберГигиена 89 — неоновая викторина</title>
 <script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
 <script defer src="{{ url_for('static', filename='vendor/alpine.js') }}"></script>
@@ -472,15 +476,15 @@ def seed_data():
 <button class="md:hidden underline" @click="open = !open">Меню</button>
 </div>
 <div x-show="open" class="md:hidden px-4 pb-3 space-y-2">
-{% if user %}<p>{{ user.username }}</p><a class="block underline" href="/logout">Выйти</a>
-{% else %}<a class="block underline" href="/login">Вход</a><a class="block underline" href="/register">Регистрация</a>{% endif %}
+{% if user %}<p>{{ user.username }}</p><a class="block underline py-3" href="/logout">Выйти</a>
+{% else %}<a class="block underline py-3" href="/login">Вход</a><a class="block underline py-3" href="/register">Регистрация</a>{% endif %}
 </div>
 </header>
 
 <main class="max-w-6xl mx-auto p-4 space-y-6">
 <section class="text-center py-4">
 <p class="tracking-[0.35em] text-cyan-300 font-bold text-sm">ФИШИНГ · ПАРОЛИ · ЛИЧНЫЕ ДАННЫЕ</p>
-<h1 class="text-5xl md:text-6xl font-black mt-2">Прокачай свой <span class="text-transparent bg-clip-text bg-gradient-to-r from-pink-500 via-violet-400 to-cyan-300">цифровой щит</span></h1>
+<h1 class="text-4xl sm:text-5xl lg:text-6xl font-black mt-2">Прокачай свой <span class="text-transparent bg-clip-text bg-gradient-to-r from-pink-500 via-violet-400 to-cyan-300">цифровой щит</span></h1>
 <p class="text-violet-200 mt-3 max-w-2xl mx-auto">Проверка пароля никому его не отправляет в базу. Викторина сохраняет баллы только в ваш аккаунт.</p>
 </section>
 
@@ -543,7 +547,7 @@ def seed_data():
 <span class="bg-pink-600 font-black rounded-full w-9 h-9 shrink-0 flex items-center justify-center">{{ loop.index }}</span>
 <p class="font-bold text-lg">{{ question.question }}</p>
 </div>
-<div class="mt-3 space-y-2 pl-12">
+<div class="mt-3 space-y-2 pl-0 sm:pl-12">
 {% for option in question.option_list %}
 <label class="flex gap-2 items-center bg-indigo-950/60 border border-violet-800 rounded-xl px-3 py-2 cursor-pointer hover:border-pink-400">
 <input type="radio" name="q{{ question.id }}" value="{{ loop.index0 }}" class="accent-pink-500" required>
@@ -655,6 +659,26 @@ body {
 
 [x-cloak] {
   display: none !important;
+}
+
+@media (max-width: 767px) {
+  html, body {
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+  input:not([type="checkbox"]):not([type="radio"]), select, textarea {
+    font-size: 16px;
+    min-height: 48px;
+  }
+  button {
+    min-height: 44px;
+  }
+  img {
+    max-width: 100%;
+  }
+  .bar-bg {
+    width: 100%;
+  }
 }
 
 
