@@ -1,10 +1,13 @@
+import json
+import urllib.request
 import uuid
 from pathlib import Path
+from urllib.parse import urlencode
 
 from flask import Blueprint, Response, redirect, render_template, request, url_for
 from PIL import Image, ImageOps
 from werkzeug.utils import secure_filename
-from .auth import current_user, require_login
+from .auth import current_user, require_login, save_avatar
 from .extensions import db
 from .models import Hazard
 
@@ -23,6 +26,9 @@ def gps_decimal(values, ref):
 
 def save_photo(upload):
     safe_name = secure_filename(upload.filename) or "photo.jpg"
+    extension = safe_name.rsplit(".", 1)[-1].lower() if "." in safe_name else ""
+    if extension not in ["jpg", "jpeg", "png", "webp", "gif"]:
+        return "", "", "", ""
     stored_name = uuid.uuid4().hex + "_" + safe_name
     folder = Path(__file__).resolve().parent / "static" / "uploads"
     folder.mkdir(parents=True, exist_ok=True)
@@ -59,6 +65,29 @@ def save_photo(upload):
     return stored_name, lat_text, lon_text, " · ".join(parts)
 
 
+ADDRESS_CACHE = {}
+
+
+def reverse_address(lat, lon):
+    key = str(lat) + "," + str(lon)
+    if key in ADDRESS_CACHE:
+        return ADDRESS_CACHE[key]
+    result = ""
+    try:
+        params = urlencode({"lat": lat, "lon": lon, "format": "jsonv2", "zoom": 18, "accept-language": "ru"})
+        url = "https://nominatim.openstreetmap.org/reverse?" + params
+        req = urllib.request.Request(url, headers={"User-Agent": "SnegNadShkoloy/1.0"})
+        with urllib.request.urlopen(req, timeout=4) as response:
+            data = json.loads(response.read().decode("utf-8"))
+        display = data.get("display_name", "")
+        if display:
+            result = ", ".join(display.split(",")[:3])
+    except Exception:
+        result = ""
+    ADDRESS_CACHE[key] = result
+    return result
+
+
 def risk_score(hazard):
     if hazard.status == "Убрано":
         return 0
@@ -83,6 +112,21 @@ def index():
             work_count = work_count + 1
         if hazard.status == "Убрано":
             done_count = done_count + 1
+
+    leader_map = {}
+    for hazard in hazards:
+        if hazard.reporter:
+            name = hazard.reporter.username
+            if name not in leader_map:
+                leader_map[name] = [0, 0]
+            leader_map[name][0] = leader_map[name][0] + 1
+            if hazard.status == "Убрано":
+                leader_map[name][1] = leader_map[name][1] + 1
+    leaders = []
+    for name in leader_map:
+        leaders.append((name, leader_map[name][0], leader_map[name][1]))
+    leaders.sort(key=lambda row: (row[1], row[2]), reverse=True)
+    leaders = leaders[:5]
 
     status_filter = request.args.get("status", "").strip()
     if status_filter in ["Новая", "В работе", "Убрано"]:
@@ -118,6 +162,7 @@ def index():
         done_count=done_count,
         status_filter=status_filter,
         hazards_data=hazards_data,
+        leaders=leaders,
         user=user,
     )
 
@@ -181,6 +226,13 @@ def add_hazard():
         if not lon and photo_lon:
             lon = photo_lon
 
+    address = ""
+    try:
+        if lat and lon:
+            address = reverse_address(float(lat), float(lon))
+    except Exception:
+        address = ""
+
     if name and size > 0 and people > 0 and coords_ok:
         db.session.add(
             Hazard(
@@ -192,6 +244,7 @@ def add_hazard():
                 lon=lon,
                 photo_filename=photo_filename,
                 exif_text=exif_text,
+                address=address,
             )
         )
         db.session.commit()
@@ -225,3 +278,35 @@ def delete_hazard(hazard_id):
         db.session.delete(hazard)
         db.session.commit()
     return redirect(url_for("main.index"))
+
+
+@main_bp.route("/profile", methods=["GET", "POST"])
+def profile():
+    denied = require_login()
+    if denied:
+        return denied
+    user = current_user()
+    if request.method == "POST":
+        user.bio = request.form.get("bio", "").strip()[:300]
+        avatar = request.files.get("avatar")
+        if avatar and avatar.filename:
+            saved = save_avatar(avatar, user.id)
+            if saved:
+                user.avatar_filename = saved
+        db.session.commit()
+        return redirect(url_for("main.profile"))
+
+    reported = Hazard.query.filter_by(reporter_id=user.id).all()
+    resolved = 0
+    for item in reported:
+        if item.status == "Убрано":
+            resolved = resolved + 1
+    badges = []
+    if len(reported) >= 1:
+        badges.append("Первый патруль территории")
+    if len(reported) >= 3:
+        badges.append("Страж школы: 3 точки")
+    if resolved >= 1:
+        badges.append("Точка убрана с его помощью")
+    stats = [("Сообщено точек", len(reported)), ("Убрано точек", resolved), ("Активных точек", len(reported) - resolved)]
+    return render_template("profile.html", user=user, stats=stats, badges=badges)

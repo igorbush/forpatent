@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1e1b4b">
+<title>Игрок {{ user.username }} — КиберГигиена 89</title>
+<script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
+<script defer src="{{ url_for('static', filename='vendor/alpine.js') }}"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="bg-indigo-950 text-white min-h-screen" style="background-image: radial-gradient(circle at 15% 10%, rgb(109, 40, 217) 0, transparent 32%), radial-gradient(circle at 90% 20%, rgb(219, 39, 119) 0, transparent 28%);">
+<header class="px-4 py-3 flex justify-between items-center max-w-6xl mx-auto gap-3">
+<a href="/" class="text-xl font-black">КиберГигиена <span class="text-pink-400">89</span></a>
+<div class="flex gap-3 items-center"><a href="/" class="underline">Игра</a><a href="/logout" class="underline">Выйти</a></div>
+</header>
+<main class="max-w-3xl mx-auto p-4 space-y-5">
+<section class="neon-card bg-indigo-900/90 border-2 border-violet-500 rounded-3xl p-6 text-center">
+{% if user.avatar_filename %}<img src="{{ url_for('static', filename='avatars/' + user.avatar_filename) }}" alt="Аватар" class="w-24 h-24 rounded-full object-cover border-4 border-pink-500 mx-auto">{% else %}<div class="w-24 h-24 rounded-full bg-gradient-to-br from-pink-600 to-violet-600 flex items-center justify-center text-4xl font-black mx-auto">{{ user.username[:1]|upper }}</div>{% endif %}
+<p class="text-cyan-300 font-bold mt-3">PLAYER PROFILE</p>
+<h1 class="text-3xl font-black">{{ user.username }}</h1>
+<p class="text-violet-200 mt-1">{{ user.bio or "Игрок, который учится не попадаться на уловки сети." }}</p>
+<div class="flex flex-wrap justify-center gap-2 mt-3">
+{% for badge in badges %}<span class="bg-pink-600 px-3 py-1 rounded-full text-sm font-black">{{ badge }}</span>{% endfor %}
+</div>
+</section>
+<section class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+{% for label, value in stats %}<div class="bg-indigo-900/80 border border-violet-500 rounded-2xl p-4 text-center"><div class="text-2xl sm:text-3xl font-black text-cyan-300 break-words">{{ value }}</div><p class="text-sm text-violet-200">{{ label }}</p></div>{% endfor %}
+</section>
+<section class="bg-indigo-900/80 border border-violet-700 rounded-3xl p-5">
+<h2 class="font-bold text-xl mb-3">Настройки игрока</h2>
+<form method="post" enctype="multipart/form-data" class="space-y-3">
+<label class="block font-bold text-sm">О себе<textarea name="bio" rows="3" maxlength="300" class="field mt-1">{{ user.bio }}</textarea></label>
+<label class="block font-bold text-sm">Новая аватарка<input type="file" name="avatar" accept="image/*" class="field mt-1"></label>
+<button class="bg-pink-600 hover:bg-pink-500 font-bold px-5 py-2 rounded-xl">Сохранить профиль</button>
+</form>
+</section>
+</main>
+</body>
+</html>

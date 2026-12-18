@@ -2,7 +2,7 @@ import hashlib
 import urllib.request
 
 from flask import Blueprint, redirect, render_template, request, url_for
-from .auth import current_user, require_login
+from .auth import current_user, require_login, save_avatar
 from .extensions import db
 from .models import Attempt, Question
 
@@ -177,3 +177,45 @@ def delete_attempt(attempt_id):
         db.session.delete(attempt)
         db.session.commit()
     return redirect(url_for("main.index"))
+
+
+@main_bp.route("/profile", methods=["GET", "POST"])
+def profile():
+    denied = require_login()
+    if denied:
+        return denied
+    user = current_user()
+    if request.method == "POST":
+        user.bio = request.form.get("bio", "").strip()[:300]
+        avatar = request.files.get("avatar")
+        if avatar and avatar.filename:
+            saved = save_avatar(avatar, user.id)
+            if saved:
+                user.avatar_filename = saved
+        db.session.commit()
+        return redirect(url_for("main.profile"))
+
+    attempts = Attempt.query.filter_by(user_id=user.id).all()
+    best = 0
+    total_score = 0
+    for attempt in attempts:
+        total_score = total_score + attempt.score
+        if attempt.score > best:
+            best = attempt.score
+    if best >= 5:
+        rank = "Киберэксперт"
+    elif best >= 3:
+        rank = "Кибербоец"
+    elif attempts:
+        rank = "Новобранец"
+    else:
+        rank = "Ещё без игры"
+    badges = []
+    if attempts:
+        badges.append("Первая игра пройдена")
+    if best >= 3:
+        badges.append("Точный глаз: 3+ правильных ответа")
+    if best >= 5:
+        badges.append("Киберэксперт: максимум в раунде")
+    stats = [("Игр сыграно", len(attempts)), ("Лучший результат", best), ("Всего баллов", total_score), ("Ранг", rank)]
+    return render_template("profile.html", user=user, stats=stats, badges=badges)

@@ -50,7 +50,11 @@ def create_app():
 ======================================================================
 ФАЙЛ: webapp\auth.py
 ======================================================================
+import uuid
+from pathlib import Path
+
 from flask import Blueprint, redirect, render_template, request, session, url_for
+from werkzeug.utils import secure_filename
 from .extensions import db
 from .models import User
 
@@ -68,6 +72,21 @@ def require_login():
     if "user_id" not in session:
         return redirect(url_for("auth.login"))
     return None
+
+
+
+def save_avatar(upload, user_id):
+    name = secure_filename(upload.filename)
+    if not name:
+        return ""
+    parts = name.rsplit(".", 1)
+    if len(parts) != 2 or parts[1].lower() not in ["jpg", "jpeg", "png", "webp", "gif"]:
+        return ""
+    stored = str(user_id) + "_" + uuid.uuid4().hex + "_" + name
+    folder = Path(__file__).resolve().parent / "static" / "avatars"
+    folder.mkdir(parents=True, exist_ok=True)
+    upload.save(folder / stored)
+    return stored
 
 
 @auth_bp.route("/register", methods=["GET", "POST"])
@@ -89,6 +108,10 @@ def register():
                 user.set_password(password)
                 db.session.add(user)
                 db.session.commit()
+                avatar = request.files.get("avatar")
+                if avatar and avatar.filename:
+                    user.avatar_filename = save_avatar(avatar, user.id)
+                    db.session.commit()
                 session["user_id"] = user.id
                 session["username"] = user.username
                 return redirect(url_for("main.index"))
@@ -138,6 +161,8 @@ class User(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     username = db.Column(db.String(80), unique=True, nullable=False)
     password_hash = db.Column(db.String(255), nullable=False)
+    avatar_filename = db.Column(db.String(255), default="")
+    bio = db.Column(db.String(300), default="")
 
     def set_password(self, password):
         self.password_hash = generate_password_hash(password)
@@ -187,11 +212,23 @@ class Favorite(db.Model):
 ======================================================================
 ФАЙЛ: webapp\seed.py
 ======================================================================
+from sqlalchemy import inspect, text
 from .extensions import db
 from .models import Place, Route, User
 
 
+
+def ensure_user_columns():
+    columns = [col["name"] for col in inspect(db.engine).get_columns("users")]
+    if "avatar_filename" not in columns:
+        db.session.execute(text("ALTER TABLE users ADD COLUMN avatar_filename VARCHAR(255) DEFAULT ''"))
+        db.session.commit()
+    if "bio" not in columns:
+        db.session.execute(text("ALTER TABLE users ADD COLUMN bio VARCHAR(300) DEFAULT ''"))
+        db.session.commit()
+
 def seed_data():
+    ensure_user_columns()
     if not User.query.filter_by(username="demo").first():
         demo = User(username="demo")
         demo.set_password("demo1234")
@@ -230,22 +267,56 @@ def seed_data():
 ФАЙЛ: webapp\trips.py
 ======================================================================
 import json
+import time
 import urllib.request
+from urllib.parse import urlencode
+from xml.sax.saxutils import escape as xml_escape
 
 from flask import Blueprint, Response, redirect, render_template, request, session, url_for
-from .auth import current_user, require_login
+from .auth import current_user, require_login, save_avatar
 from .extensions import db
 from .models import Favorite, Place, Route
 
 main_bp = Blueprint("main", __name__)
 
+WEATHER_CACHE = {}
+
+
+def search_places(query):
+    params = urlencode({"q": query, "format": "jsonv2", "limit": 5, "countrycodes": "ru", "accept-language": "ru"})
+    url = "https://nominatim.openstreetmap.org/search?" + params
+    req = urllib.request.Request(url, headers={"User-Agent": "KomitropaSchool/1.0"})
+    with urllib.request.urlopen(req, timeout=5) as response:
+        data = json.loads(response.read().decode("utf-8"))
+    results = []
+    for item in data:
+        display = item.get("display_name", "")
+        results.append(
+            {
+                "name": display.split(",")[0] if display else query,
+                "display": display,
+                "lat": item.get("lat", ""),
+                "lon": item.get("lon", ""),
+                "kind": item.get("type", item.get("class", "")),
+            }
+        )
+    return results
+
 
 def fetch_weather(lat, lon):
+    key = str(lat) + "," + str(lon)
+    now = time.time()
+    cached = WEATHER_CACHE.get(key)
+    if cached and now - cached[0] < 600:
+        return cached[1], cached[2]
     url = "https://api.open-meteo.com/v1/forecast?latitude=" + str(lat) + "&longitude=" + str(lon) + "&current=temperature_2m,wind_speed_10m&wind_speed_unit=ms"
     req = urllib.request.Request(url, headers={"User-Agent": "Komitropa/1.0"})
     with urllib.request.urlopen(req, timeout=10) as response:
         data = json.loads(response.read().decode("utf-8"))
-    return round(data["current"]["temperature_2m"]), round(data["current"]["wind_speed_10m"])
+    temp = round(data["current"]["temperature_2m"])
+    wind = round(data["current"]["wind_speed_10m"])
+    WEATHER_CACHE[key] = (now, temp, wind)
+    return temp, wind
 
 
 def build_edges(season):
@@ -332,6 +403,14 @@ def index():
     places = Place.query.order_by(Place.name).all()
     routes = Route.query.all()
 
+    place_query = request.args.get("place_q", "").strip()
+    place_results = []
+    if place_query:
+        try:
+            place_results = search_places(place_query)
+        except Exception:
+            place_results = []
+
     start = request.args.get("start", places[0].name if places else "")
     finish = request.args.get("finish", places[-1].name if places else "")
     season = request.args.get("season", "summer")
@@ -382,6 +461,8 @@ def index():
         weather=weather,
         route_path=route_path,
         places_data=places_data,
+        place_query=place_query,
+        place_results=place_results,
         user=user,
         favorites=favorites,
     )
@@ -403,11 +484,11 @@ def route_file():
     lines = []
     lines.append('<?xml version="1.0" encoding="UTF-8"?>')
     lines.append('<gpx version="1.1" creator="Komitropa" xmlns="http://www.topografix.com/GPX/1/1">')
-    lines.append("<trk><name>" + start + " - " + finish + "</name><trkseg>")
+    lines.append("<trk><name>" + xml_escape(start) + " - " + xml_escape(finish) + "</name><trkseg>")
     for name in path:
         place = by_name.get(name)
         if place:
-            lines.append('<trkpt lat="' + str(place.lat) + '" lon="' + str(place.lon) + '"><name>' + place.name + "</name></trkpt>")
+            lines.append('<trkpt lat="' + str(place.lat) + '" lon="' + str(place.lon) + '"><name>' + xml_escape(place.name) + "</name></trkpt>")
     lines.append("</trkseg></trk></gpx>")
     gpx = "\n".join(lines)
     return Response(gpx, mimetype="application/gpx+xml", headers={"Content-Disposition": "attachment; filename=route.gpx"})
@@ -560,6 +641,40 @@ def delete_favorite(favorite_id):
     return redirect(url_for("main.index"))
 
 
+@main_bp.route("/profile", methods=["GET", "POST"])
+def profile():
+    denied = require_login()
+    if denied:
+        return denied
+    user = current_user()
+    if request.method == "POST":
+        user.bio = request.form.get("bio", "").strip()[:300]
+        avatar = request.files.get("avatar")
+        if avatar and avatar.filename:
+            saved = save_avatar(avatar, user.id)
+            if saved:
+                user.avatar_filename = saved
+        db.session.commit()
+        return redirect(url_for("main.profile"))
+
+    favorites = Favorite.query.filter_by(user_id=user.id).all()
+    total_hours = 0
+    winter_count = 0
+    for item in favorites:
+        total_hours = total_hours + item.hours
+        if item.season == "winter":
+            winter_count = winter_count + 1
+    badges = []
+    if len(favorites) >= 1:
+        badges.append("Первая тропа сохранена")
+    if len(favorites) >= 3:
+        badges.append("Путешественник: 3 маршрута")
+    if winter_count >= 1:
+        badges.append("Зимняя тропа пройдена")
+    stats = [("Сохранено маршрутов", len(favorites)), ("Часов в пути", round(total_hours, 1)), ("Зимних маршрутов", winter_count)]
+    return render_template("profile.html", user=user, stats=stats, badges=badges, favorites=favorites)
+
+
 ======================================================================
 ФАЙЛ: webapp\templates\auth.html
 ======================================================================
@@ -582,9 +697,10 @@ def delete_favorite(favorite_id):
 <div class="bg-white border-t-8 border-green-800 rounded shadow-xl p-6">
 <h1 class="text-2xl font-bold text-green-950">{% if mode == "register" %}Регистрация{% else %}Вход{% endif %}</h1>
 {% if error %}<div class="bg-red-100 border border-red-600 text-red-800 rounded p-3 my-4">{{ error }}</div>{% endif %}
-<form method="post" class="space-y-4">
+<form method="post" enctype="multipart/form-data" class="space-y-4">
 <label class="block">Логин<input name="username" class="field mt-1" required></label>
 <label class="block">Пароль<input name="password" type="password" class="field mt-1" required></label>
+{% if mode == "register" %}<label class="block font-bold mt-4">Аватар (необязательно)<input type="file" name="avatar" accept="image/*" class="field mt-1"></label>{% endif %}
 <button class="w-full bg-green-800 text-white font-bold py-2 rounded hover:bg-green-700">{% if mode == "register" %}Создать аккаунт{% else %}Войти{% endif %}</button>
 </form>
 {% if mode == "register" %}
@@ -620,8 +736,8 @@ def delete_favorite(favorite_id):
 <a href="/" class="text-2xl font-black tracking-wide">Коми<span class="text-lime-400">Тропа</span></a>
 <div class="hidden md:flex items-center gap-3">
 {% if user %}
-<span class="bg-lime-500 text-green-950 px-3 py-1 rounded-full font-bold text-sm">{{ user.username }}</span>
-<a href="/logout" class="underline">Выйти</a>
+<span class="bg-lime-500 text-green-950 px-3 py-1 rounded-full font-bold text-sm">{% if user.avatar_filename %}<img src="{{ url_for('static', filename='avatars/' + user.avatar_filename) }}" class="w-8 h-8 rounded-full object-cover inline-block align-middle" alt="Аватар">{% else %}<span class="inline-flex w-8 h-8 rounded-full bg-white/30 items-center justify-center font-bold align-middle">{{ user.username[:1]|upper }}</span>{% endif %} {{ user.username }}</span>
+<a href="/profile" class="underline">Профиль</a><a href="/logout" class="underline">Выйти</a>
 {% else %}
 <a href="/login" class="underline">Вход</a>
 <a href="/register" class="bg-lime-500 text-green-950 px-4 py-1.5 rounded-full font-bold">Регистрация</a>
@@ -734,7 +850,25 @@ def delete_favorite(favorite_id):
 {% if user %}
 <section class="space-y-4">
 <div class="bg-white rounded-2xl shadow p-5">
-<h3 class="font-black mb-3">Добавить место на карту</h3>
+<h3 class="font-black mb-3">Найти место по названию</h3>
+<form method="get" class="flex gap-2 mb-3">
+<input name="place_q" class="field" placeholder="Населённый пункт или место, например Ыб" value="{{ place_query }}">
+<button class="bg-green-800 text-white px-3 rounded font-bold shrink-0">Найти</button>
+</form>
+{% if place_query and not place_results %}<p class="text-sm font-bold text-stone-600 mb-3">Ничего не найдено или нет интернета. Координаты можно ввести вручную ниже.</p>{% endif %}
+{% for result in place_results %}
+<form method="post" action="/add-place" class="border border-green-200 rounded p-3 mb-2">
+<div class="grid grid-cols-2 gap-2">
+<input name="name" class="field" value="{{ result.name }}">
+<input name="kind" class="field" value="{{ result.kind }}">
+<input type="hidden" name="lat" value="{{ result.lat }}">
+<input type="hidden" name="lon" value="{{ result.lon }}">
+</div>
+<p class="text-xs text-stone-500 mt-1">{{ result.display }}</p>
+<button class="mt-2 bg-green-800 text-white px-3 py-1.5 rounded font-bold text-sm">Добавить это место</button>
+</form>
+{% endfor %}
+<h3 class="font-black mb-3 mt-5">Добавить место вручную</h3>
 <form method="post" action="/add-place" class="grid grid-cols-2 gap-2">
 <input name="name" class="field" placeholder="Название" required>
 <input name="kind" class="field" placeholder="Тип места">
@@ -830,6 +964,58 @@ window.routePath = {{ route_path|tojson }};
 {% else %}
 <p class="mt-5 font-bold text-red-700">Маршрут не найден. Вернитесь на карту и выберите другие пункты.</p>
 {% endif %}
+</main>
+</body>
+</html>
+
+
+======================================================================
+ФАЙЛ: webapp\templates\profile.html
+======================================================================
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#052e16">
+<title>Профиль путешественника — КомиТропа</title>
+<script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
+<script defer src="{{ url_for('static', filename='vendor/alpine.js') }}"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="bg-green-50 min-h-screen text-stone-800">
+<header class="bg-green-950 text-white px-4 py-3 flex justify-between items-center gap-3">
+<a href="/" class="text-xl font-black">Коми<span class="text-lime-400">Тропа</span></a>
+<div class="flex gap-3 items-center"><a href="/" class="underline">Карта</a><a href="/logout" class="underline">Выйти</a></div>
+</header>
+<main class="max-w-3xl mx-auto p-4 space-y-5">
+<section class="bg-white border-t-8 border-green-800 rounded shadow-xl p-6 text-center">
+{% if user.avatar_filename %}<img src="{{ url_for('static', filename='avatars/' + user.avatar_filename) }}" alt="Аватар" class="w-24 h-24 rounded-full object-cover border-4 border-green-800 mx-auto">{% else %}<div class="w-24 h-24 rounded-full bg-green-800 text-lime-300 flex items-center justify-center text-4xl font-black mx-auto">{{ user.username[:1]|upper }}</div>{% endif %}
+<h1 class="text-3xl font-black text-green-950 mt-3">{{ user.username }}</h1>
+<p class="text-stone-600 mt-1">{{ user.bio or "Путешественник по дорогам Республики Коми." }}</p>
+<div class="flex flex-wrap justify-center gap-2 mt-3">
+{% for badge in badges %}<span class="bg-lime-500 text-green-950 px-3 py-1 rounded-full text-sm font-black">{{ badge }}</span>{% endfor %}
+</div>
+</section>
+<section class="grid grid-cols-3 gap-3">
+{% for label, value in stats %}<div class="bg-white border border-green-800 rounded p-4 text-center shadow"><div class="text-2xl sm:text-3xl font-black text-green-950 break-words">{{ value }}</div><p class="text-sm text-stone-600">{{ label }}</p></div>{% endfor %}
+</section>
+{% if favorites %}
+<section class="bg-[#052e16] text-white rounded-2xl shadow-xl p-5">
+<h2 class="font-black text-xl mb-3">Мои тропы</h2>
+{% for item in favorites %}
+<div class="border-b border-green-800 py-2 flex flex-wrap justify-between gap-2"><span><strong>{{ item.path_text }}</strong></span><span class="text-lime-300 font-bold">{{ item.hours }} ч · {{ item.season }}</span></div>
+{% endfor %}
+</section>
+{% endif %}
+<section class="bg-white border border-green-800 rounded shadow p-5">
+<h2 class="font-bold text-xl text-green-950 mb-3">Паспорт путешественника</h2>
+<form method="post" enctype="multipart/form-data" class="space-y-3">
+<label class="block font-bold text-sm">О себе<textarea name="bio" rows="3" maxlength="300" class="field mt-1">{{ user.bio }}</textarea></label>
+<label class="block font-bold text-sm">Новая аватарка<input type="file" name="avatar" accept="image/*" class="field mt-1"></label>
+<button class="bg-green-800 text-white font-bold px-5 py-2 rounded">Сохранить профиль</button>
+</form>
+</section>
 </main>
 </body>
 </html>
@@ -950,4 +1136,45 @@ pause
 ======================================================================
 Flask==3.1.3
 Flask-SQLAlchemy==3.1.1
+
+
+======================================================================
+ФАЙЛ: README.md
+======================================================================
+# КомиТропа — планировщик маршрутов по Республике Коми.
+
+Структура проекта:
+app.py — точка входа
+webapp/__init__.py — фабрика приложения Flask
+webapp/extensions.py — SQLAlchemy
+webapp/models.py — модели User, Place, Route, Favorite
+webapp/auth.py — регистрация, вход, выход
+webapp/trips.py — карта, алгоритм Дейкстры, места, дороги, сохранённые маршруты
+webapp/seed.py — демо-аккаунт, места и учебные дороги
+webapp/templates/ — HTML-шаблоны
+webapp/static/ — CSS, JavaScript и карта Leaflet
+
+Дизайн в этом проекте: экспедиционная карта на Leaflet + OpenStreetMap,
+Tailwind CSS + Alpine.js. Для тайлов карты нужен интернет; без него точки и маршрут всё равно видны, а страница покажет предупреждение.
+Аккаунт: поиск гостям, сохранение маршрутов после входа, демо demo / demo1234.
+
+Запуск:
+1. Откройте эту папку в терминале и выполните: pip install -r requirements.txt
+2. Выполните: python app.py (или запустите run.bat — он сам установит зависимости и запустит проект)
+3. Откройте: http://127.0.0.1:5000
+
+База данных Flask-SQLAlchemy создаётся в instance/data.db.
+Библиотеки Tailwind CSS, Alpine.js и Leaflet лежат локально в webapp/static/vendor/ — интернет нужен только для тайлов карты OpenStreetMap.
+Координаты и расстояния в seed.py учебные — перед конкурсом заменить проверенными.
+
+Новое: длина маршрута в км, опасности именно на выбранном пути, скачивание GPX-памятки маршрута, погода в пункте назначения сейчас (Open-Meteo без ключа; без интернета подсказка скрывается).
+
+Killer-фича: печатная памятка маршрута (кнопка «Печатная памятка») — чистый лист с путём, опасностями, погодой в пункте назначения и чек-листом снаряжения под сезон.
+
+Для конкурса «Код будущего»:
+Направление: Веб-разработка и управление базами данных или Эффективные алгоритмы.
+РИД: программа для ЭВМ (сезонная маршрутизация) + база данных мест и дорог графа.
+Алгоритм: модифицированный алгоритм Дейкстры с сезонными весами рёбер.
+Апробация: тестирование со школьным турклубом или учителями географии.
+Авторский вклад и использование ИИ: заполняется командой по Приложению №2.
 

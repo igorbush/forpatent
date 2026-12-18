@@ -1,9 +1,12 @@
+import json
+import urllib.request
 from io import BytesIO
+from urllib.parse import urlencode
 from xml.sax.saxutils import escape as xml_escape
 
 from flask import Blueprint, Response, redirect, render_template, request, session, url_for
 from PIL import Image, ImageDraw, ImageFont
-from .auth import current_user, require_login
+from .auth import current_user, require_login, save_avatar
 from .extensions import db
 from .models import Pattern, Symbol
 
@@ -22,6 +25,41 @@ def make_pattern(main_picture, second_picture, rows):
         line = line + " " + main_picture * 2
         lines.append(line)
     return "\n".join(lines)
+
+
+def fetch_commons():
+    params = urlencode(
+        {
+            "action": "query",
+            "generator": "search",
+            "gsrsearch": "коми орнамент",
+            "gsrnamespace": 6,
+            "gsrlimit": 6,
+            "prop": "imageinfo",
+            "iiprop": "url",
+            "iiurlwidth": 500,
+            "format": "json",
+        }
+    )
+    url = "https://commons.wikimedia.org/w/api.php?" + params
+    req = urllib.request.Request(url, headers={"User-Agent": "UzorSevera/1.0"})
+    with urllib.request.urlopen(req, timeout=4) as response:
+        data = json.loads(response.read().decode("utf-8"))
+    pages = data.get("query", {}).get("pages", {})
+    ordered = []
+    for page in pages.values():
+        ordered.append((page.get("index", 99), page))
+    ordered.sort(key=lambda row: row[0])
+
+    items = []
+    for number, page in ordered:
+        info_list = page.get("imageinfo", [])
+        if not info_list:
+            continue
+        info = info_list[0]
+        title = page.get("title", "").replace("File:", "")
+        items.append({"title": title, "thumb": info.get("thumburl", ""), "url": info.get("url", "")})
+    return items
 
 
 def second_picture_for(selected):
@@ -59,6 +97,11 @@ def index():
     if selected:
         pattern = make_pattern(selected.picture, second_picture_for(selected), rows)
 
+    try:
+        commons_items = fetch_commons()
+    except Exception:
+        commons_items = []
+
     return render_template(
         "index.html",
         symbols=symbols,
@@ -66,6 +109,7 @@ def index():
         selected=selected,
         pattern=pattern,
         rows=rows,
+        commons_items=commons_items,
         user=user,
     )
 
@@ -200,3 +244,39 @@ def delete_pattern(pattern_id):
         db.session.delete(pattern)
         db.session.commit()
     return redirect(url_for("main.index"))
+
+
+@main_bp.route("/profile", methods=["GET", "POST"])
+def profile():
+    denied = require_login()
+    if denied:
+        return denied
+    user = current_user()
+    if request.method == "POST":
+        user.bio = request.form.get("bio", "").strip()[:300]
+        avatar = request.files.get("avatar")
+        if avatar and avatar.filename:
+            saved = save_avatar(avatar, user.id)
+            if saved:
+                user.avatar_filename = saved
+        db.session.commit()
+        return redirect(url_for("main.profile"))
+
+    pattern_count = Pattern.query.filter_by(user_id=user.id).count()
+    if pattern_count >= 10:
+        level = "Хранитель узоров"
+    elif pattern_count >= 5:
+        level = "Мастер"
+    elif pattern_count >= 1:
+        level = "Ученик мастера"
+    else:
+        level = "Гость мастерской"
+    badges = []
+    if pattern_count >= 1:
+        badges.append("Первый узор сохранён")
+    if pattern_count >= 5:
+        badges.append("Мастер: 5 узоров")
+    if pattern_count >= 10:
+        badges.append("Хранитель узоров: 10 узоров")
+    stats = [("Сохранено узоров", pattern_count), ("Знаков в базе", Symbol.query.count()), ("Ваш уровень", level)]
+    return render_template("profile.html", user=user, stats=stats, badges=badges)

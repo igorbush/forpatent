@@ -18,9 +18,10 @@
 <p class="text-emerald-500 text-sm">$ access --{{ "register" if mode == "register" else "login" }}</p>
 <h1 class="text-2xl font-bold my-3">{% if mode == "register" %}Регистрация{% else %}Вход{% endif %}</h1>
 {% if error %}<div class="bg-red-950 border border-red-500 text-red-300 rounded p-3 mb-4">{{ error }}</div>{% endif %}
-<form method="post" class="space-y-4">
+<form method="post" enctype="multipart/form-data" class="space-y-4">
 <label class="block">Логин<input name="username" class="field-dark mt-1" required></label>
 <label class="block">Пароль<input name="password" type="password" class="field-dark mt-1" required></label>
+{% if mode == "register" %}<label class="block font-bold mt-4">Аватар (необязательно)<input type="file" name="avatar" accept="image/*" class="field-dark mt-1"></label>{% endif %}
 <button class="w-full bg-emerald-700 hover:bg-emerald-600 text-white font-bold py-2 rounded">{% if mode == "register" %}Создать аккаунт{% else %}Войти{% endif %}</button>
 </form>
 {% if mode == "register" %}

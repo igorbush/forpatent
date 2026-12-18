@@ -19,9 +19,10 @@
 <div class="text-center text-5xl mb-2">🎮</div>
 <h1 class="text-2xl font-black text-center">{% if mode == "register" %}Новый игрок{% else %}Вход игрока{% endif %}</h1>
 {% if error %}<div class="bg-red-600 rounded p-3 my-4 font-bold">{{ error }}</div>{% endif %}
-<form method="post" class="space-y-4 mt-4">
+<form method="post" enctype="multipart/form-data" class="space-y-4 mt-4">
 <label class="block font-bold">Логин<input name="username" class="field mt-1" required></label>
 <label class="block font-bold">Пароль<input name="password" type="password" class="field mt-1" required></label>
+{% if mode == "register" %}<label class="block font-bold mt-4">Аватар (необязательно)<input type="file" name="avatar" accept="image/*" class="field mt-1"></label>{% endif %}
 <button class="w-full bg-pink-600 hover:bg-pink-500 font-black py-2.5 rounded-xl">{% if mode == "register" %}Создать аккаунт{% else %}Играть{% endif %}</button>
 </form>
 {% if mode == "register" %}

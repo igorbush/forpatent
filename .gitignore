@@ -59,3 +59,6 @@ node_modules/
 
 # User-uploaded photos in projects 06 and 08
 **/static/uploads/
+
+# User avatars
+**/static/avatars/

@@ -17,8 +17,8 @@
 <a href="/" class="text-2xl font-black">Снег<span class="text-yellow-400">НадШколой</span></a>
 <div class="hidden md:flex items-center gap-3">
 {% if user %}
-<span class="bg-yellow-400 text-stone-900 px-3 py-1 rounded-full font-bold text-sm">{{ user.username }}</span>
-<a href="/logout" class="underline">Выйти</a>
+<span class="bg-yellow-400 text-stone-900 px-3 py-1 rounded-full font-bold text-sm">{% if user.avatar_filename %}<img src="{{ url_for('static', filename='avatars/' + user.avatar_filename) }}" class="w-8 h-8 rounded-full object-cover inline-block align-middle" alt="Аватар">{% else %}<span class="inline-flex w-8 h-8 rounded-full bg-white/30 items-center justify-center font-bold align-middle">{{ user.username[:1]|upper }}</span>{% endif %} {{ user.username }}</span>
+<a href="/profile" class="underline">Профиль</a><a href="/logout" class="underline">Выйти</a>
 {% else %}
 <a href="/login" class="underline">Вход</a>
 <a href="/register" class="bg-yellow-400 text-stone-900 px-4 py-1.5 rounded-full font-black">Регистрация</a>
@@ -75,6 +75,7 @@
 <p class="text-sm text-stone-600 mt-1">Размер: {{ item.size }} · Людей в день: {{ item.people }} · Координаты: {{ item.lat }}, {{ item.lon }} · Добавил: {{ item.reporter.username if item.reporter else "—" }}</p>
 {% if item.photo_filename %}<img src="{{ url_for('static', filename='uploads/' + item.photo_filename) }}" alt="Фото опасного места" class="w-full max-h-56 object-cover rounded-lg border border-stone-300 mt-2">{% endif %}
 {% if item.exif_text %}<p class="text-xs text-stone-500 mt-1">{{ item.exif_text }}</p>{% endif %}
+{% if item.address %}<p class="text-xs text-stone-600 mt-1">Адрес по координатам: {{ item.address }}</p>{% endif %}
 {% if user %}
 <div class="flex flex-wrap gap-2 mt-3 items-center">
 <form method="post" action="/status/{{ item.id }}" class="flex gap-1">
@@ -122,6 +123,12 @@
 <a class="underline font-bold" href="/login">Войти</a> · <a class="underline font-bold" href="/register">Регистрация</a>
 </div>
 {% endif %}
+<div class="bg-white border-2 border-stone-900 rounded-xl shadow p-4 order-3">
+<h2 class="font-black mb-2">Рейтинг дозорных</h2>
+{% for name, count, resolved in leaders %}
+<div class="flex justify-between border-b py-1.5 text-sm"><span><strong>{{ loop.index }}. {{ name }}</strong></span><span>точек: {{ count }} · убрано: {{ resolved }}</span></div>
+{% endfor %}
+</div>
 </aside>
 </div>
 </main>

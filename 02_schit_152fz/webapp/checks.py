@@ -1,6 +1,9 @@
+import json
 import re
+import urllib.request
+
 from flask import Blueprint, Response, redirect, render_template, request, session, url_for
-from .auth import current_user, require_login
+from .auth import current_user, require_login, save_avatar
 from .extensions import db
 from .models import Check
 
@@ -36,6 +39,31 @@ def snils_checksum(text_number):
     return check == given
 
 
+IP_CACHE = {}
+
+
+def ip_info(host):
+    if host in IP_CACHE:
+        return IP_CACHE[host]
+    result = ""
+    try:
+        url = "http://ip-api.com/json/" + host + "?fields=status,country,regionName,city,isp,query"
+        req = urllib.request.Request(url, headers={"User-Agent": "Shield152/1.0"})
+        with urllib.request.urlopen(req, timeout=3) as response:
+            data = json.loads(response.read().decode("utf-8"))
+        if data.get("status") == "success":
+            parts = []
+            for key in ["country", "city", "isp"]:
+                value = str(data.get(key, "")).strip()
+                if value:
+                    parts.append(value)
+            result = ", ".join(parts)
+    except Exception:
+        result = ""
+    IP_CACHE[host] = result
+    return result
+
+
 def suspicious_links(text):
     warnings = []
     found = re.findall(r"https?://[^\s<>\"']+|www\.[^\s<>\"']+", text)
@@ -45,7 +73,11 @@ def suspicious_links(text):
         if url.startswith("http://"):
             reasons.append("незащищённое соединение http")
         if re.match(r"^\d+\.\d+\.\d+\.\d+$", host):
-            reasons.append("вместо домена стоит IP-адрес")
+            info = ip_info(host)
+            if info:
+                reasons.append("вместо домена стоит IP-адрес (" + info + ")")
+            else:
+                reasons.append("вместо домена стоит IP-адрес")
         lowered = host.lower()
         for word in ["secure", "login", "verify", "signin", "confirm", "bank"]:
             if word in lowered:
@@ -207,3 +239,37 @@ def delete_check(check_id):
         db.session.delete(record)
         db.session.commit()
     return redirect(url_for("main.index"))
+
+
+@main_bp.route("/profile", methods=["GET", "POST"])
+def profile():
+    denied = require_login()
+    if denied:
+        return denied
+    user = current_user()
+    if request.method == "POST":
+        user.bio = request.form.get("bio", "").strip()[:300]
+        avatar = request.files.get("avatar")
+        if avatar and avatar.filename:
+            saved = save_avatar(avatar, user.id)
+            if saved:
+                user.avatar_filename = saved
+        db.session.commit()
+        return redirect(url_for("main.profile"))
+
+    checks = Check.query.filter_by(user_id=user.id).all()
+    total_found = 0
+    clean_count = 0
+    for row in checks:
+        total_found = total_found + row.found_count
+        if row.found_count == 0:
+            clean_count = clean_count + 1
+    badges = []
+    if len(checks) >= 5:
+        badges.append("Опытный оператор: 5 проверок")
+    if clean_count >= 3:
+        badges.append("Чистые документы: 3 проверки без находок")
+    if total_found >= 20:
+        badges.append("Гроза персональных данных: 20 находок")
+    stats = [("Проверок", len(checks)), ("Всего находок", total_found), ("Чистых проверок", clean_count)]
+    return render_template("profile.html", user=user, stats=stats, badges=badges)

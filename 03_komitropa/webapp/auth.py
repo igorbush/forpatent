@@ -1,4 +1,8 @@
+import uuid
+from pathlib import Path
+
 from flask import Blueprint, redirect, render_template, request, session, url_for
+from werkzeug.utils import secure_filename
 from .extensions import db
 from .models import User
 
@@ -16,6 +20,21 @@ def require_login():
     if "user_id" not in session:
         return redirect(url_for("auth.login"))
     return None
+
+
+
+def save_avatar(upload, user_id):
+    name = secure_filename(upload.filename)
+    if not name:
+        return ""
+    parts = name.rsplit(".", 1)
+    if len(parts) != 2 or parts[1].lower() not in ["jpg", "jpeg", "png", "webp", "gif"]:
+        return ""
+    stored = str(user_id) + "_" + uuid.uuid4().hex + "_" + name
+    folder = Path(__file__).resolve().parent / "static" / "avatars"
+    folder.mkdir(parents=True, exist_ok=True)
+    upload.save(folder / stored)
+    return stored
 
 
 @auth_bp.route("/register", methods=["GET", "POST"])
@@ -37,6 +56,10 @@ def register():
                 user.set_password(password)
                 db.session.add(user)
                 db.session.commit()
+                avatar = request.files.get("avatar")
+                if avatar and avatar.filename:
+                    user.avatar_filename = save_avatar(avatar, user.id)
+                    db.session.commit()
                 session["user_id"] = user.id
                 session["username"] = user.username
                 return redirect(url_for("main.index"))

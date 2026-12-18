@@ -1,12 +1,53 @@
+import json
 import random
+import urllib.request
+from urllib.parse import urlencode
 
 from flask import Blueprint, redirect, render_template, request, session, url_for
 from PIL import Image
-from .auth import current_user, require_login
+from .auth import current_user, require_login, save_avatar
 from .extensions import db
 from .models import Favorite, Plant
 
 main_bp = Blueprint("main", __name__)
+
+PHOTO_CACHE = {}
+
+
+def fetch_commons_photo(name):
+    if name in PHOTO_CACHE:
+        return PHOTO_CACHE[name]
+    result = None
+    params = urlencode(
+        {
+            "action": "query",
+            "generator": "search",
+            "gsrsearch": name,
+            "gsrnamespace": 6,
+            "gsrlimit": 1,
+            "prop": "imageinfo",
+            "iiprop": "url",
+            "iiurlwidth": 700,
+            "format": "json",
+        }
+    )
+    url = "https://commons.wikimedia.org/w/api.php?" + params
+    req = urllib.request.Request(url, headers={"User-Agent": "GerbariySevera/1.0"})
+    with urllib.request.urlopen(req, timeout=4) as response:
+        data = json.loads(response.read().decode("utf-8"))
+    pages = data.get("query", {}).get("pages", {})
+    for page in pages.values():
+        info_list = page.get("imageinfo", [])
+        if info_list:
+            info = info_list[0]
+            result = {
+                "thumb": info.get("thumburl", ""),
+                "url": info.get("url", ""),
+                "title": page.get("title", "").replace("File:", ""),
+            }
+            break
+    PHOTO_CACHE[name] = result
+    return result
 
 
 def favorite_ids(user):
@@ -153,7 +194,11 @@ def plant_page(plant_id):
     if plant is None:
         return redirect(url_for("main.index"))
     is_favorite = plant_id in favorite_ids(user)
-    return render_template("plant.html", plant=plant, user=user, is_favorite=is_favorite)
+    try:
+        plant_photo = fetch_commons_photo(plant.name)
+    except Exception:
+        plant_photo = None
+    return render_template("plant.html", plant=plant, user=user, is_favorite=is_favorite, plant_photo=plant_photo)
 
 
 @main_bp.route("/favorite/<int:plant_id>", methods=["POST"])
@@ -210,3 +255,39 @@ def delete_plant(plant_id):
         db.session.delete(plant)
         db.session.commit()
     return redirect(url_for("main.index"))
+
+
+@main_bp.route("/profile", methods=["GET", "POST"])
+def profile():
+    denied = require_login()
+    if denied:
+        return denied
+    user = current_user()
+    if request.method == "POST":
+        user.bio = request.form.get("bio", "").strip()[:300]
+        avatar = request.files.get("avatar")
+        if avatar and avatar.filename:
+            saved = save_avatar(avatar, user.id)
+            if saved:
+                user.avatar_filename = saved
+        db.session.commit()
+        return redirect(url_for("main.profile"))
+
+    own_favorites = Favorite.query.filter_by(user_id=user.id).count()
+    if own_favorites >= 5:
+        level = "Хранитель гербария"
+    elif own_favorites >= 3:
+        level = "Коллекционер"
+    elif own_favorites >= 1:
+        level = "Начинающий коллекционер"
+    else:
+        level = "Гость коллекции"
+    badges = []
+    if own_favorites >= 1:
+        badges.append("Первый лист в наблюдениях")
+    if own_favorites >= 3:
+        badges.append("Коллекционер: 3 листа")
+    if own_favorites >= 5:
+        badges.append("Хранитель гербария: 5 листов")
+    stats = [("В наблюдениях", own_favorites), ("Всего растений", Plant.query.count()), ("Ваш уровень", level)]
+    return render_template("profile.html", user=user, stats=stats, badges=badges)

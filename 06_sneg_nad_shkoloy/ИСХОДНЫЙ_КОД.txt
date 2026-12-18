@@ -50,7 +50,11 @@ def create_app():
 ======================================================================
 ФАЙЛ: webapp\auth.py
 ======================================================================
+import uuid
+from pathlib import Path
+
 from flask import Blueprint, redirect, render_template, request, session, url_for
+from werkzeug.utils import secure_filename
 from .extensions import db
 from .models import User
 
@@ -68,6 +72,21 @@ def require_login():
     if "user_id" not in session:
         return redirect(url_for("auth.login"))
     return None
+
+
+
+def save_avatar(upload, user_id):
+    name = secure_filename(upload.filename)
+    if not name:
+        return ""
+    parts = name.rsplit(".", 1)
+    if len(parts) != 2 or parts[1].lower() not in ["jpg", "jpeg", "png", "webp", "gif"]:
+        return ""
+    stored = str(user_id) + "_" + uuid.uuid4().hex + "_" + name
+    folder = Path(__file__).resolve().parent / "static" / "avatars"
+    folder.mkdir(parents=True, exist_ok=True)
+    upload.save(folder / stored)
+    return stored
 
 
 @auth_bp.route("/register", methods=["GET", "POST"])
@@ -89,6 +108,10 @@ def register():
                 user.set_password(password)
                 db.session.add(user)
                 db.session.commit()
+                avatar = request.files.get("avatar")
+                if avatar and avatar.filename:
+                    user.avatar_filename = save_avatar(avatar, user.id)
+                    db.session.commit()
                 session["user_id"] = user.id
                 session["username"] = user.username
                 return redirect(url_for("main.index"))
@@ -128,13 +151,16 @@ db = SQLAlchemy()
 ======================================================================
 ФАЙЛ: webapp\hazards.py
 ======================================================================
+import json
+import urllib.request
 import uuid
 from pathlib import Path
+from urllib.parse import urlencode
 
 from flask import Blueprint, Response, redirect, render_template, request, url_for
 from PIL import Image, ImageOps
 from werkzeug.utils import secure_filename
-from .auth import current_user, require_login
+from .auth import current_user, require_login, save_avatar
 from .extensions import db
 from .models import Hazard
 
@@ -153,6 +179,9 @@ def gps_decimal(values, ref):
 
 def save_photo(upload):
     safe_name = secure_filename(upload.filename) or "photo.jpg"
+    extension = safe_name.rsplit(".", 1)[-1].lower() if "." in safe_name else ""
+    if extension not in ["jpg", "jpeg", "png", "webp", "gif"]:
+        return "", "", "", ""
     stored_name = uuid.uuid4().hex + "_" + safe_name
     folder = Path(__file__).resolve().parent / "static" / "uploads"
     folder.mkdir(parents=True, exist_ok=True)
@@ -189,6 +218,29 @@ def save_photo(upload):
     return stored_name, lat_text, lon_text, " · ".join(parts)
 
 
+ADDRESS_CACHE = {}
+
+
+def reverse_address(lat, lon):
+    key = str(lat) + "," + str(lon)
+    if key in ADDRESS_CACHE:
+        return ADDRESS_CACHE[key]
+    result = ""
+    try:
+        params = urlencode({"lat": lat, "lon": lon, "format": "jsonv2", "zoom": 18, "accept-language": "ru"})
+        url = "https://nominatim.openstreetmap.org/reverse?" + params
+        req = urllib.request.Request(url, headers={"User-Agent": "SnegNadShkoloy/1.0"})
+        with urllib.request.urlopen(req, timeout=4) as response:
+            data = json.loads(response.read().decode("utf-8"))
+        display = data.get("display_name", "")
+        if display:
+            result = ", ".join(display.split(",")[:3])
+    except Exception:
+        result = ""
+    ADDRESS_CACHE[key] = result
+    return result
+
+
 def risk_score(hazard):
     if hazard.status == "Убрано":
         return 0
@@ -213,6 +265,21 @@ def index():
             work_count = work_count + 1
         if hazard.status == "Убрано":
             done_count = done_count + 1
+
+    leader_map = {}
+    for hazard in hazards:
+        if hazard.reporter:
+            name = hazard.reporter.username
+            if name not in leader_map:
+                leader_map[name] = [0, 0]
+            leader_map[name][0] = leader_map[name][0] + 1
+            if hazard.status == "Убрано":
+                leader_map[name][1] = leader_map[name][1] + 1
+    leaders = []
+    for name in leader_map:
+        leaders.append((name, leader_map[name][0], leader_map[name][1]))
+    leaders.sort(key=lambda row: (row[1], row[2]), reverse=True)
+    leaders = leaders[:5]
 
     status_filter = request.args.get("status", "").strip()
     if status_filter in ["Новая", "В работе", "Убрано"]:
@@ -248,6 +315,7 @@ def index():
         done_count=done_count,
         status_filter=status_filter,
         hazards_data=hazards_data,
+        leaders=leaders,
         user=user,
     )
 
@@ -311,6 +379,13 @@ def add_hazard():
         if not lon and photo_lon:
             lon = photo_lon
 
+    address = ""
+    try:
+        if lat and lon:
+            address = reverse_address(float(lat), float(lon))
+    except Exception:
+        address = ""
+
     if name and size > 0 and people > 0 and coords_ok:
         db.session.add(
             Hazard(
@@ -322,6 +397,7 @@ def add_hazard():
                 lon=lon,
                 photo_filename=photo_filename,
                 exif_text=exif_text,
+                address=address,
             )
         )
         db.session.commit()
@@ -357,6 +433,38 @@ def delete_hazard(hazard_id):
     return redirect(url_for("main.index"))
 
 
+@main_bp.route("/profile", methods=["GET", "POST"])
+def profile():
+    denied = require_login()
+    if denied:
+        return denied
+    user = current_user()
+    if request.method == "POST":
+        user.bio = request.form.get("bio", "").strip()[:300]
+        avatar = request.files.get("avatar")
+        if avatar and avatar.filename:
+            saved = save_avatar(avatar, user.id)
+            if saved:
+                user.avatar_filename = saved
+        db.session.commit()
+        return redirect(url_for("main.profile"))
+
+    reported = Hazard.query.filter_by(reporter_id=user.id).all()
+    resolved = 0
+    for item in reported:
+        if item.status == "Убрано":
+            resolved = resolved + 1
+    badges = []
+    if len(reported) >= 1:
+        badges.append("Первый патруль территории")
+    if len(reported) >= 3:
+        badges.append("Страж школы: 3 точки")
+    if resolved >= 1:
+        badges.append("Точка убрана с его помощью")
+    stats = [("Сообщено точек", len(reported)), ("Убрано точек", resolved), ("Активных точек", len(reported) - resolved)]
+    return render_template("profile.html", user=user, stats=stats, badges=badges)
+
+
 ======================================================================
 ФАЙЛ: webapp\models.py
 ======================================================================
@@ -370,6 +478,8 @@ class User(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     username = db.Column(db.String(80), unique=True, nullable=False)
     password_hash = db.Column(db.String(255), nullable=False)
+    avatar_filename = db.Column(db.String(255), default="")
+    bio = db.Column(db.String(300), default="")
 
     def set_password(self, password):
         self.password_hash = generate_password_hash(password)
@@ -391,6 +501,7 @@ class Hazard(db.Model):
     status = db.Column(db.String(40), nullable=False, default="Новая")
     photo_filename = db.Column(db.String(255), default="")
     exif_text = db.Column(db.String(500), default="")
+    address = db.Column(db.String(300), default="")
 
     reporter = db.relationship("User", foreign_keys=[reporter_id])
 
@@ -403,6 +514,16 @@ from .extensions import db
 from .models import Hazard, User
 
 
+
+def ensure_user_columns():
+    columns = [col["name"] for col in inspect(db.engine).get_columns("users")]
+    if "avatar_filename" not in columns:
+        db.session.execute(text("ALTER TABLE users ADD COLUMN avatar_filename VARCHAR(255) DEFAULT ''"))
+        db.session.commit()
+    if "bio" not in columns:
+        db.session.execute(text("ALTER TABLE users ADD COLUMN bio VARCHAR(300) DEFAULT ''"))
+        db.session.commit()
+
 def ensure_photo_columns():
     columns = [col["name"] for col in inspect(db.engine).get_columns("hazards")]
     if "photo_filename" not in columns:
@@ -411,10 +532,14 @@ def ensure_photo_columns():
     if "exif_text" not in columns:
         db.session.execute(text("ALTER TABLE hazards ADD COLUMN exif_text VARCHAR(500) DEFAULT ''"))
         db.session.commit()
+    if "address" not in columns:
+        db.session.execute(text("ALTER TABLE hazards ADD COLUMN address VARCHAR(300) DEFAULT ''"))
+        db.session.commit()
 
 
 def seed_data():
     ensure_photo_columns()
+    ensure_user_columns()
     demo = User.query.filter_by(username="demo").first()
     if demo is None:
         demo = User(username="demo")
@@ -456,9 +581,10 @@ def seed_data():
 <div class="bg-white border-4 border-stone-900 rounded shadow-xl p-6">
 <h1 class="text-2xl font-black text-center">{% if mode == "register" %}Регистрация{% else %}Вход{% endif %}</h1>
 {% if error %}<div class="bg-red-100 border-2 border-red-700 text-red-800 rounded p-3 my-4 font-bold">{{ error }}</div>{% endif %}
-<form method="post" class="space-y-4">
+<form method="post" enctype="multipart/form-data" class="space-y-4">
 <label class="block font-bold">Логин<input name="username" class="field mt-1" required></label>
 <label class="block font-bold">Пароль<input name="password" type="password" class="field mt-1" required></label>
+{% if mode == "register" %}<label class="block font-bold mt-4">Аватар (необязательно)<input type="file" name="avatar" accept="image/*" class="field mt-1"></label>{% endif %}
 <button class="w-full bg-yellow-400 border-2 border-stone-900 font-black py-2 rounded hover:bg-yellow-300">{% if mode == "register" %}Создать аккаунт{% else %}Войти{% endif %}</button>
 </form>
 {% if mode == "register" %}
@@ -496,8 +622,8 @@ def seed_data():
 <a href="/" class="text-2xl font-black">Снег<span class="text-yellow-400">НадШколой</span></a>
 <div class="hidden md:flex items-center gap-3">
 {% if user %}
-<span class="bg-yellow-400 text-stone-900 px-3 py-1 rounded-full font-bold text-sm">{{ user.username }}</span>
-<a href="/logout" class="underline">Выйти</a>
+<span class="bg-yellow-400 text-stone-900 px-3 py-1 rounded-full font-bold text-sm">{% if user.avatar_filename %}<img src="{{ url_for('static', filename='avatars/' + user.avatar_filename) }}" class="w-8 h-8 rounded-full object-cover inline-block align-middle" alt="Аватар">{% else %}<span class="inline-flex w-8 h-8 rounded-full bg-white/30 items-center justify-center font-bold align-middle">{{ user.username[:1]|upper }}</span>{% endif %} {{ user.username }}</span>
+<a href="/profile" class="underline">Профиль</a><a href="/logout" class="underline">Выйти</a>
 {% else %}
 <a href="/login" class="underline">Вход</a>
 <a href="/register" class="bg-yellow-400 text-stone-900 px-4 py-1.5 rounded-full font-black">Регистрация</a>
@@ -554,6 +680,7 @@ def seed_data():
 <p class="text-sm text-stone-600 mt-1">Размер: {{ item.size }} · Людей в день: {{ item.people }} · Координаты: {{ item.lat }}, {{ item.lon }} · Добавил: {{ item.reporter.username if item.reporter else "—" }}</p>
 {% if item.photo_filename %}<img src="{{ url_for('static', filename='uploads/' + item.photo_filename) }}" alt="Фото опасного места" class="w-full max-h-56 object-cover rounded-lg border border-stone-300 mt-2">{% endif %}
 {% if item.exif_text %}<p class="text-xs text-stone-500 mt-1">{{ item.exif_text }}</p>{% endif %}
+{% if item.address %}<p class="text-xs text-stone-600 mt-1">Адрес по координатам: {{ item.address }}</p>{% endif %}
 {% if user %}
 <div class="flex flex-wrap gap-2 mt-3 items-center">
 <form method="post" action="/status/{{ item.id }}" class="flex gap-1">
@@ -601,6 +728,12 @@ def seed_data():
 <a class="underline font-bold" href="/login">Войти</a> · <a class="underline font-bold" href="/register">Регистрация</a>
 </div>
 {% endif %}
+<div class="bg-white border-2 border-stone-900 rounded-xl shadow p-4 order-3">
+<h2 class="font-black mb-2">Рейтинг дозорных</h2>
+{% for name, count, resolved in leaders %}
+<div class="flex justify-between border-b py-1.5 text-sm"><span><strong>{{ loop.index }}. {{ name }}</strong></span><span>точек: {{ count }} · убрано: {{ resolved }}</span></div>
+{% endfor %}
+</div>
 </aside>
 </div>
 </main>
@@ -612,6 +745,52 @@ window.hazardsData = {{ hazards_data|tojson }};
 </script>
 <script src="{{ url_for('static', filename='map.js') }}"></script>
 <script src="{{ url_for('static', filename='script.js') }}"></script>
+</body>
+</html>
+
+
+======================================================================
+ФАЙЛ: webapp\templates\profile.html
+======================================================================
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1c1917">
+<title>Дозорный {{ user.username }} — СнегНадШколой</title>
+<script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
+<script defer src="{{ url_for('static', filename='vendor/alpine.js') }}"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="bg-stone-100 min-h-screen text-stone-900">
+<div class="hazard-strip"></div>
+<header class="bg-stone-900 text-white px-4 py-3 flex justify-between items-center gap-3">
+<a href="/" class="text-xl font-black">Снег<span class="text-yellow-400">НадШколой</span></a>
+<div class="flex gap-3 items-center"><a href="/" class="underline">Доска</a><a href="/logout" class="underline">Выйти</a></div>
+</header>
+<main class="max-w-3xl mx-auto p-4 space-y-5">
+<section class="bg-white border-4 border-stone-900 rounded-2xl shadow-xl p-6 text-center">
+{% if user.avatar_filename %}<img src="{{ url_for('static', filename='avatars/' + user.avatar_filename) }}" alt="Аватар" class="w-24 h-24 rounded-full object-cover border-4 border-stone-900 mx-auto">{% else %}<div class="w-24 h-24 rounded-full bg-yellow-400 border-4 border-stone-900 text-stone-900 flex items-center justify-center text-4xl font-black mx-auto">{{ user.username[:1]|upper }}</div>{% endif %}
+<h1 class="text-3xl font-black mt-3">{{ user.username }}</h1>
+<p class="text-stone-600 mt-1">{{ user.bio or "Дозорный территории школы." }}</p>
+<div class="flex flex-wrap justify-center gap-2 mt-3">
+{% for badge in badges %}<span class="bg-stone-900 text-yellow-400 px-3 py-1 rounded-full text-sm font-black">{{ badge }}</span>{% endfor %}
+</div>
+</section>
+<section class="grid grid-cols-3 gap-3">
+{% for label, value in stats %}<div class="bg-white border-2 border-stone-900 rounded p-4 text-center shadow"><div class="text-2xl sm:text-3xl font-black break-words">{{ value }}</div><p class="text-sm text-stone-600">{{ label }}</p></div>{% endfor %}
+</section>
+<section class="bg-yellow-200 border-2 border-stone-900 rounded shadow p-5">
+<h2 class="font-bold text-xl mb-3">Досье дозорного</h2>
+<form method="post" enctype="multipart/form-data" class="space-y-3">
+<label class="block font-bold text-sm">О себе<textarea name="bio" rows="3" maxlength="300" class="field mt-1">{{ user.bio }}</textarea></label>
+<label class="block font-bold text-sm">Новая аватарка<input type="file" name="avatar" accept="image/*" class="field mt-1"></label>
+<button class="bg-stone-900 text-yellow-400 font-bold px-5 py-2 rounded">Сохранить профиль</button>
+</form>
+</section>
+</main>
+<div class="hazard-strip mt-4"></div>
 </body>
 </html>
 
@@ -739,4 +918,45 @@ pause
 Flask==3.1.3
 Flask-SQLAlchemy==3.1.1
 Pillow==11.3.0
+
+
+======================================================================
+ФАЙЛ: README.md
+======================================================================
+# СнегНадШколой — реестр опасных точек возле школы.
+
+Структура проекта:
+app.py — точка входа
+webapp/__init__.py — фабрика приложения Flask
+webapp/extensions.py — SQLAlchemy
+webapp/models.py — модели User, Hazard
+webapp/auth.py — регистрация, вход, выход
+webapp/hazards.py — точки, скоринг риска, статусы
+webapp/seed.py — демо-аккаунт и стартовые точки
+webapp/templates/ — HTML-шаблоны
+webapp/static/ — CSS, JavaScript и карта Leaflet
+
+Дизайн в этом проекте: предупреждающая доска с жёлто-чёрными полосами,
+карточки точек и мини-карта. Tailwind CSS + Alpine.js + Leaflet.
+Список виден гостям, действия после входа. Демо: demo / demo1234.
+
+Запуск:
+1. Откройте эту папку в терминале и выполните: pip install -r requirements.txt
+2. Выполните: python app.py (или запустите run.bat — он сам установит зависимости и запустит проект)
+3. Откройте: http://127.0.0.1:5000
+
+База данных Flask-SQLAlchemy создаётся в instance/data.db.
+Библиотеки Tailwind CSS, Alpine.js и Leaflet лежат локально в webapp/static/vendor/ — интернет нужен только для тайлов карты OpenStreetMap.
+Стартовые координаты учебные.
+
+Новое: фильтр по статусу, сводка по статусам, скачивание реестра точек файлом CSV для отчёта администрации.
+
+Killer-фича: точка из фото с телефона — при загрузке снимка опасного места Pillow читает EXIF: GPS подставляется в координаты, сохраняются дата, камера и размер кадра, миниатюра видна на карточке и во всплывающем окне карты.
+
+Для конкурса «Код будущего»:
+Направление: Веб-разработка и управление базами данных.
+РИД: программа для ЭВМ (скоринг риска точек) + база данных опасных точек.
+Алгоритм: балл риска = размер × люди в день, убранные точки получают 0.
+Апробация: реальный обход территории школы, фотоотчёт и справка школы.
+Авторский вклад и использование ИИ: заполняется командой по Приложению №2.
 

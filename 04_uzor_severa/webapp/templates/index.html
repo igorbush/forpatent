@@ -16,8 +16,8 @@
 <a href="/" class="text-2xl font-bold text-orange-800">Узор Севера</a>
 <div class="hidden md:flex items-center gap-4">
 {% if user %}
-<span class="bg-orange-700 text-white px-3 py-1 rounded-full text-sm">мастер: {{ user.username }}</span>
-<a href="/logout" class="underline">Выйти</a>
+<span class="bg-orange-700 text-white px-3 py-1 rounded-full text-sm">мастер: {% if user.avatar_filename %}<img src="{{ url_for('static', filename='avatars/' + user.avatar_filename) }}" class="w-8 h-8 rounded-full object-cover inline-block align-middle" alt="Аватар">{% else %}<span class="inline-flex w-8 h-8 rounded-full bg-white/30 items-center justify-center font-bold align-middle">{{ user.username[:1]|upper }}</span>{% endif %} {{ user.username }}</span>
+<a href="/profile" class="underline">Профиль</a><a href="/logout" class="underline">Выйти</a>
 {% else %}
 <a href="/login" class="underline">Вход</a>
 <a href="/register" class="bg-orange-700 text-white px-4 py-1.5 rounded-full">Регистрация</a>
@@ -63,6 +63,21 @@
 </div>
 </div>
 </section>
+
+{% if commons_items %}
+<section>
+<h2 class="text-3xl font-bold mb-1">Вдохновение из Wikimedia Commons</h2>
+<p class="text-stone-600 mb-3">Фотографии орнаментов и вышивки, найденные через открытый API Wikimedia Commons. Нажмите на фото, чтобы открыть оригинал.</p>
+<div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+{% for item in commons_items %}
+<a href="{{ item.url }}" target="_blank" rel="noopener" class="bg-white border border-orange-800 rounded overflow-hidden shadow hover:-translate-y-1 transition">
+<img src="{{ item.thumb }}" alt="{{ item.title }}" class="w-full h-44 object-cover" loading="lazy">
+<span class="block p-3 text-sm font-bold break-words">{{ item.title }}</span>
+</a>
+{% endfor %}
+</div>
+</section>
+{% endif %}
 
 <section>
 <div class="flex items-end justify-between mb-3">

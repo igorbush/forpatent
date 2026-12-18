@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1e3a8a">
+<title>Профиль {{ user.username }} — МорозШкола</title>
+<script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
+<script defer src="{{ url_for('static', filename='vendor/alpine.js') }}"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="min-h-screen bg-gradient-to-b from-sky-400 via-cyan-300 to-blue-900 text-white">
+<header class="px-4 py-3 flex justify-between items-center max-w-6xl mx-auto gap-3">
+<a href="/" class="text-xl font-black drop-shadow">МорозШкола</a>
+<div class="flex gap-3 items-center"><a href="/" class="underline">Прогноз</a><a href="/logout" class="underline">Выйти</a></div>
+</header>
+<main class="max-w-3xl mx-auto p-4 space-y-5">
+<section class="bg-white/20 backdrop-blur border border-white/50 rounded-3xl shadow-2xl p-6 text-center">
+{% if user.avatar_filename %}<img src="{{ url_for('static', filename='avatars/' + user.avatar_filename) }}" alt="Аватар" class="w-24 h-24 rounded-full object-cover border-4 border-white mx-auto">{% else %}<div class="w-24 h-24 rounded-full bg-white text-sky-900 flex items-center justify-center text-4xl font-black mx-auto">{{ user.username[:1]|upper }}</div>{% endif %}
+<h1 class="text-3xl font-black mt-3">{{ user.username }}</h1>
+<p class="text-white/85 mt-1">{{ user.bio or "Наблюдатель северной погоды." }}</p>
+<div class="flex flex-wrap justify-center gap-2 mt-3">
+{% for badge in badges %}<span class="bg-white text-sky-900 px-3 py-1 rounded-full text-sm font-black">{{ badge }}</span>{% endfor %}
+</div>
+</section>
+<section class="grid grid-cols-3 gap-3">
+{% for label, value in stats %}<div class="bg-white/20 backdrop-blur border border-white/40 rounded-3xl p-4 text-center"><div class="text-2xl sm:text-3xl font-black break-words">{{ value }}</div><p class="text-sm text-white/80">{{ label }}</p></div>{% endfor %}
+</section>
+<section class="bg-white rounded-3xl shadow-2xl p-5 text-sky-950">
+<h2 class="font-bold text-xl mb-3">Профиль наблюдателя</h2>
+<form method="post" enctype="multipart/form-data" class="space-y-3">
+<label class="block font-bold text-sm">О себе<textarea name="bio" rows="3" maxlength="300" class="field mt-1">{{ user.bio }}</textarea></label>
+<label class="block font-bold text-sm">Новая аватарка<input type="file" name="avatar" accept="image/*" class="field mt-1"></label>
+<button class="bg-sky-700 text-white font-bold px-5 py-2 rounded">Сохранить профиль</button>
+</form>
+</section>
+</main>
+</body>
+</html>

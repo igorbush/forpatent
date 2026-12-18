@@ -50,7 +50,11 @@ def create_app():
 ======================================================================
 ФАЙЛ: webapp\auth.py
 ======================================================================
+import uuid
+from pathlib import Path
+
 from flask import Blueprint, redirect, render_template, request, session, url_for
+from werkzeug.utils import secure_filename
 from .extensions import db
 from .models import User
 
@@ -68,6 +72,21 @@ def require_login():
     if "user_id" not in session:
         return redirect(url_for("auth.login"))
     return None
+
+
+
+def save_avatar(upload, user_id):
+    name = secure_filename(upload.filename)
+    if not name:
+        return ""
+    parts = name.rsplit(".", 1)
+    if len(parts) != 2 or parts[1].lower() not in ["jpg", "jpeg", "png", "webp", "gif"]:
+        return ""
+    stored = str(user_id) + "_" + uuid.uuid4().hex + "_" + name
+    folder = Path(__file__).resolve().parent / "static" / "avatars"
+    folder.mkdir(parents=True, exist_ok=True)
+    upload.save(folder / stored)
+    return stored
 
 
 @auth_bp.route("/register", methods=["GET", "POST"])
@@ -89,6 +108,10 @@ def register():
                 user.set_password(password)
                 db.session.add(user)
                 db.session.commit()
+                avatar = request.files.get("avatar")
+                if avatar and avatar.filename:
+                    user.avatar_filename = save_avatar(avatar, user.id)
+                    db.session.commit()
                 session["user_id"] = user.id
                 session["username"] = user.username
                 return redirect(url_for("main.index"))
@@ -138,6 +161,8 @@ class User(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     username = db.Column(db.String(80), unique=True, nullable=False)
     password_hash = db.Column(db.String(255), nullable=False)
+    avatar_filename = db.Column(db.String(255), default="")
+    bio = db.Column(db.String(300), default="")
 
     def set_password(self, password):
         self.password_hash = generate_password_hash(password)
@@ -170,12 +195,15 @@ class Pattern(db.Model):
 ======================================================================
 ФАЙЛ: webapp\patterns.py
 ======================================================================
+import json
+import urllib.request
 from io import BytesIO
+from urllib.parse import urlencode
 from xml.sax.saxutils import escape as xml_escape
 
 from flask import Blueprint, Response, redirect, render_template, request, session, url_for
 from PIL import Image, ImageDraw, ImageFont
-from .auth import current_user, require_login
+from .auth import current_user, require_login, save_avatar
 from .extensions import db
 from .models import Pattern, Symbol
 
@@ -194,6 +222,41 @@ def make_pattern(main_picture, second_picture, rows):
         line = line + " " + main_picture * 2
         lines.append(line)
     return "\n".join(lines)
+
+
+def fetch_commons():
+    params = urlencode(
+        {
+            "action": "query",
+            "generator": "search",
+            "gsrsearch": "коми орнамент",
+            "gsrnamespace": 6,
+            "gsrlimit": 6,
+            "prop": "imageinfo",
+            "iiprop": "url",
+            "iiurlwidth": 500,
+            "format": "json",
+        }
+    )
+    url = "https://commons.wikimedia.org/w/api.php?" + params
+    req = urllib.request.Request(url, headers={"User-Agent": "UzorSevera/1.0"})
+    with urllib.request.urlopen(req, timeout=4) as response:
+        data = json.loads(response.read().decode("utf-8"))
+    pages = data.get("query", {}).get("pages", {})
+    ordered = []
+    for page in pages.values():
+        ordered.append((page.get("index", 99), page))
+    ordered.sort(key=lambda row: row[0])
+
+    items = []
+    for number, page in ordered:
+        info_list = page.get("imageinfo", [])
+        if not info_list:
+            continue
+        info = info_list[0]
+        title = page.get("title", "").replace("File:", "")
+        items.append({"title": title, "thumb": info.get("thumburl", ""), "url": info.get("url", "")})
+    return items
 
 
 def second_picture_for(selected):
@@ -231,6 +294,11 @@ def index():
     if selected:
         pattern = make_pattern(selected.picture, second_picture_for(selected), rows)
 
+    try:
+        commons_items = fetch_commons()
+    except Exception:
+        commons_items = []
+
     return render_template(
         "index.html",
         symbols=symbols,
@@ -238,6 +306,7 @@ def index():
         selected=selected,
         pattern=pattern,
         rows=rows,
+        commons_items=commons_items,
         user=user,
     )
 
@@ -374,14 +443,62 @@ def delete_pattern(pattern_id):
     return redirect(url_for("main.index"))
 
 
+@main_bp.route("/profile", methods=["GET", "POST"])
+def profile():
+    denied = require_login()
+    if denied:
+        return denied
+    user = current_user()
+    if request.method == "POST":
+        user.bio = request.form.get("bio", "").strip()[:300]
+        avatar = request.files.get("avatar")
+        if avatar and avatar.filename:
+            saved = save_avatar(avatar, user.id)
+            if saved:
+                user.avatar_filename = saved
+        db.session.commit()
+        return redirect(url_for("main.profile"))
+
+    pattern_count = Pattern.query.filter_by(user_id=user.id).count()
+    if pattern_count >= 10:
+        level = "Хранитель узоров"
+    elif pattern_count >= 5:
+        level = "Мастер"
+    elif pattern_count >= 1:
+        level = "Ученик мастера"
+    else:
+        level = "Гость мастерской"
+    badges = []
+    if pattern_count >= 1:
+        badges.append("Первый узор сохранён")
+    if pattern_count >= 5:
+        badges.append("Мастер: 5 узоров")
+    if pattern_count >= 10:
+        badges.append("Хранитель узоров: 10 узоров")
+    stats = [("Сохранено узоров", pattern_count), ("Знаков в базе", Symbol.query.count()), ("Ваш уровень", level)]
+    return render_template("profile.html", user=user, stats=stats, badges=badges)
+
+
 ======================================================================
 ФАЙЛ: webapp\seed.py
 ======================================================================
+from sqlalchemy import inspect, text
 from .extensions import db
 from .models import Symbol, User
 
 
+
+def ensure_user_columns():
+    columns = [col["name"] for col in inspect(db.engine).get_columns("users")]
+    if "avatar_filename" not in columns:
+        db.session.execute(text("ALTER TABLE users ADD COLUMN avatar_filename VARCHAR(255) DEFAULT ''"))
+        db.session.commit()
+    if "bio" not in columns:
+        db.session.execute(text("ALTER TABLE users ADD COLUMN bio VARCHAR(300) DEFAULT ''"))
+        db.session.commit()
+
 def seed_data():
+    ensure_user_columns()
     if not User.query.filter_by(username="demo").first():
         demo = User(username="demo")
         demo.set_password("demo1234")
@@ -425,9 +542,10 @@ def seed_data():
 <div class="pattern-frame shadow-xl">
 <h1 class="text-2xl font-bold text-orange-900 text-center mb-4">{% if mode == "register" %}Запись в книгу мастеров{% else %}Вход в мастерскую{% endif %}</h1>
 {% if error %}<div class="bg-red-100 border border-red-700 text-red-800 rounded p-3 mb-4">{{ error }}</div>{% endif %}
-<form method="post" class="space-y-4">
+<form method="post" enctype="multipart/form-data" class="space-y-4">
 <label class="block">Имя мастера (логин)<input name="username" class="field mt-1" required></label>
 <label class="block">Пароль<input name="password" type="password" class="field mt-1" required></label>
+{% if mode == "register" %}<label class="block font-bold mt-4">Аватар (необязательно)<input type="file" name="avatar" accept="image/*" class="field mt-1"></label>{% endif %}
 <button class="w-full bg-orange-700 hover:bg-orange-600 text-white font-bold py-2 rounded">{% if mode == "register" %}Создать аккаунт{% else %}Войти{% endif %}</button>
 </form>
 {% if mode == "register" %}
@@ -464,8 +582,8 @@ def seed_data():
 <a href="/" class="text-2xl font-bold text-orange-800">Узор Севера</a>
 <div class="hidden md:flex items-center gap-4">
 {% if user %}
-<span class="bg-orange-700 text-white px-3 py-1 rounded-full text-sm">мастер: {{ user.username }}</span>
-<a href="/logout" class="underline">Выйти</a>
+<span class="bg-orange-700 text-white px-3 py-1 rounded-full text-sm">мастер: {% if user.avatar_filename %}<img src="{{ url_for('static', filename='avatars/' + user.avatar_filename) }}" class="w-8 h-8 rounded-full object-cover inline-block align-middle" alt="Аватар">{% else %}<span class="inline-flex w-8 h-8 rounded-full bg-white/30 items-center justify-center font-bold align-middle">{{ user.username[:1]|upper }}</span>{% endif %} {{ user.username }}</span>
+<a href="/profile" class="underline">Профиль</a><a href="/logout" class="underline">Выйти</a>
 {% else %}
 <a href="/login" class="underline">Вход</a>
 <a href="/register" class="bg-orange-700 text-white px-4 py-1.5 rounded-full">Регистрация</a>
@@ -511,6 +629,21 @@ def seed_data():
 </div>
 </div>
 </section>
+
+{% if commons_items %}
+<section>
+<h2 class="text-3xl font-bold mb-1">Вдохновение из Wikimedia Commons</h2>
+<p class="text-stone-600 mb-3">Фотографии орнаментов и вышивки, найденные через открытый API Wikimedia Commons. Нажмите на фото, чтобы открыть оригинал.</p>
+<div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+{% for item in commons_items %}
+<a href="{{ item.url }}" target="_blank" rel="noopener" class="bg-white border border-orange-800 rounded overflow-hidden shadow hover:-translate-y-1 transition">
+<img src="{{ item.thumb }}" alt="{{ item.title }}" class="w-full h-44 object-cover" loading="lazy">
+<span class="block p-3 text-sm font-bold break-words">{{ item.title }}</span>
+</a>
+{% endfor %}
+</div>
+</section>
+{% endif %}
 
 <section>
 <div class="flex items-end justify-between mb-3">
@@ -580,6 +713,52 @@ def seed_data():
 <div class="folk-strip mt-8"></div>
 
 <script src="{{ url_for('static', filename='script.js') }}"></script>
+</body>
+</html>
+
+
+======================================================================
+ФАЙЛ: webapp\templates\profile.html
+======================================================================
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#9a3412">
+<title>Мастер {{ user.username }} — Узор Севера</title>
+<script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
+<script defer src="{{ url_for('static', filename='vendor/alpine.js') }}"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="bg-[#fff7e8] min-h-screen text-stone-800">
+<div class="folk-strip"></div>
+<header class="px-4 py-3 flex justify-between items-center gap-3 border-b border-orange-800">
+<a href="/" class="text-xl font-bold text-orange-800">Узор Севера</a>
+<div class="flex gap-3 items-center"><a href="/" class="underline">Мастерская</a><a href="/logout" class="underline">Выйти</a></div>
+</header>
+<main class="max-w-3xl mx-auto p-4 space-y-5">
+<section class="pattern-frame shadow-xl text-center">
+{% if user.avatar_filename %}<img src="{{ url_for('static', filename='avatars/' + user.avatar_filename) }}" alt="Аватар" class="w-24 h-24 rounded-full object-cover border-4 border-orange-700 mx-auto">{% else %}<div class="w-24 h-24 rounded-full bg-orange-700 text-white flex items-center justify-center text-4xl font-bold mx-auto">{{ user.username[:1]|upper }}</div>{% endif %}
+<h1 class="text-3xl font-bold text-orange-900 mt-3">{{ user.username }}</h1>
+<p class="italic text-stone-600 mt-1">{{ user.bio or "Мастер, который собирает узоры Севера." }}</p>
+<div class="flex flex-wrap justify-center gap-2 mt-3">
+{% for badge in badges %}<span class="bg-orange-700 text-white px-3 py-1 rounded-full text-sm font-bold">{{ badge }}</span>{% endfor %}
+</div>
+</section>
+<section class="grid grid-cols-3 gap-3">
+{% for label, value in stats %}<div class="bg-white border border-orange-800 rounded p-4 text-center shadow"><div class="text-2xl sm:text-3xl font-bold text-orange-900 break-words">{{ value }}</div><p class="text-sm text-stone-600">{{ label }}</p></div>{% endfor %}
+</section>
+<section class="bg-white border border-orange-800 rounded shadow p-5">
+<h2 class="font-bold text-xl text-orange-900 mb-3">Книга мастера</h2>
+<form method="post" enctype="multipart/form-data" class="space-y-3">
+<label class="block font-bold text-sm">О себе<textarea name="bio" rows="3" maxlength="300" class="field mt-1">{{ user.bio }}</textarea></label>
+<label class="block font-bold text-sm">Новая аватарка<input type="file" name="avatar" accept="image/*" class="field mt-1"></label>
+<button class="bg-orange-700 text-white font-bold px-5 py-2 rounded">Сохранить профиль</button>
+</form>
+</section>
+</main>
+<div class="folk-strip mt-4"></div>
 </body>
 </html>
 
@@ -709,4 +888,45 @@ pause
 Flask==3.1.3
 Flask-SQLAlchemy==3.1.1
 Pillow==11.3.0
+
+
+======================================================================
+ФАЙЛ: README.md
+======================================================================
+# Узор Севера — конструктор коми орнаментов.
+
+Структура проекта:
+app.py — точка входа
+webapp/__init__.py — фабрика приложения Flask
+webapp/extensions.py — SQLAlchemy
+webapp/models.py — модели User, Symbol, Pattern
+webapp/auth.py — регистрация, вход, выход
+webapp/patterns.py — генератор узоров и коллекции пользователей
+webapp/seed.py — демо-аккаунт и стартовые символы
+webapp/templates/ — HTML-шаблоны
+webapp/static/ — CSS и JavaScript
+
+Дизайн в этом проекте: народная мастерская, кремовая ткань, терракотовая рамка,
+Tailwind CSS + Alpine.js. Предпросмотр гостям, сохранение после входа.
+Демо-аккаунт: demo / demo1234.
+
+Запуск:
+1. Откройте эту папку в терминале и выполните: pip install -r requirements.txt
+2. Выполните: python app.py (или запустите run.bat — он сам установит зависимости и запустит проект)
+3. Откройте: http://127.0.0.1:5000
+
+База данных Flask-SQLAlchemy создаётся в instance/data.db.
+Библиотеки Tailwind CSS и Alpine.js лежат локально в webapp/static/vendor/ — интернет для работы интерфейса не нужен.
+Значения символов из seed.py учебные: перед конкурсом сверить с учителем или специалистом.
+
+Новое: готовый узор скачивается файлом SVG.
+
+Killer-фича: скачивание готового узора картинкой PNG на тканевом фоне (Pillow), кроме уже имевшегося SVG.
+
+Для конкурса «Код будущего»:
+Направление: Веб-разработка и управление базами данных или Эффективные алгоритмы.
+РИД: программа для ЭВМ (генератор орнаментов) + база данных символов и сохранённых узоров.
+Алгоритм: порождающая схема раппорта из главного и второго знаков.
+Апробация: урок ИЗО или технологии, отзыв учителя.
+Авторский вклад и использование ИИ: заполняется командой по Приложению №2.
 

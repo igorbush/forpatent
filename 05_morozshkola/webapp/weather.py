@@ -2,9 +2,10 @@ import json
 import time
 import urllib.request
 from datetime import datetime
+from urllib.parse import urlencode
 
 from flask import Blueprint, redirect, render_template, request, url_for
-from .auth import current_user, require_login
+from .auth import current_user, require_login, save_avatar
 from .extensions import db
 from .models import Check
 
@@ -87,6 +88,23 @@ def fetch_hourly(city_name, lat, lon, age_group):
     return hourly
 
 
+def search_cities(query):
+    params = urlencode({"name": query, "count": 5, "language": "ru", "format": "json"})
+    url = "https://geocoding-api.open-meteo.com/v1/search?" + params
+    req = urllib.request.Request(url, headers={"User-Agent": "MorozShkola/1.0"})
+    with urllib.request.urlopen(req, timeout=5) as response:
+        data = json.loads(response.read().decode("utf-8"))
+    results = []
+    for item in data.get("results", []):
+        parts = []
+        for key in ["name", "admin1", "country"]:
+            value = str(item.get(key, "")).strip()
+            if value and value not in parts:
+                parts.append(value)
+        results.append({"label": ", ".join(parts), "lat": item.get("latitude"), "lon": item.get("longitude")})
+    return results
+
+
 def make_advice(feels, age_group):
     if age_group == "младшая":
         if feels <= -30:
@@ -153,7 +171,7 @@ def build_result(user, city, temp, wind, age_group):
     }
 
 
-def render_page(user, result=None, error=""):
+def render_page(user, result=None, error="", city_results=None, city_query="", city_age="средняя"):
     history = own_history(user)
     dangerous, min_feels = stats_for(history)
     return render_template(
@@ -162,6 +180,9 @@ def render_page(user, result=None, error=""):
         result=result,
         error=error,
         cities=CITIES,
+        city_results=city_results or [],
+        city_query=city_query,
+        city_age=city_age,
         dangerous=dangerous,
         min_feels=min_feels,
         user=user,
@@ -196,9 +217,17 @@ def by_city():
     city_name = request.form.get("city", "").strip()
     age_group = request.form.get("age_group", "средняя")
     selected = None
-    for city in CITIES:
-        if city[0] == city_name:
-            selected = city
+    try:
+        lat_value = float(request.form.get("lat", ""))
+        lon_value = float(request.form.get("lon", ""))
+        if city_name and -90 <= lat_value <= 90 and -180 <= lon_value <= 180:
+            selected = (city_name, lat_value, lon_value)
+    except ValueError:
+        selected = None
+    if selected is None:
+        for city in CITIES:
+            if city[0] == city_name:
+                selected = city
     if selected is None:
         return render_page(user, error="Город не найден в списке.")
     try:
@@ -221,6 +250,22 @@ def by_city():
     return render_page(user, result=result)
 
 
+@main_bp.route("/search-city")
+def search_city():
+    user = current_user()
+    query = request.args.get("q", "").strip()
+    age_group = request.args.get("age_group", "средняя")
+    if age_group not in ["младшая", "средняя", "старшая"]:
+        age_group = "средняя"
+    results = []
+    if query:
+        try:
+            results = search_cities(query)
+        except Exception:
+            results = []
+    return render_page(user, city_results=results, city_query=query, city_age=age_group)
+
+
 @main_bp.route("/delete/<int:check_id>", methods=["POST"])
 def delete_check(check_id):
     denied = require_login()
@@ -232,3 +277,32 @@ def delete_check(check_id):
         db.session.delete(record)
         db.session.commit()
     return redirect(url_for("main.index"))
+
+
+@main_bp.route("/profile", methods=["GET", "POST"])
+def profile():
+    denied = require_login()
+    if denied:
+        return denied
+    user = current_user()
+    if request.method == "POST":
+        user.bio = request.form.get("bio", "").strip()[:300]
+        avatar = request.files.get("avatar")
+        if avatar and avatar.filename:
+            saved = save_avatar(avatar, user.id)
+            if saved:
+                user.avatar_filename = saved
+        db.session.commit()
+        return redirect(url_for("main.profile"))
+
+    history = own_history(user)
+    dangerous, min_feels = stats_for(history)
+    badges = []
+    if len(history) >= 1:
+        badges.append("Первая проверка погоды")
+    if len(history) >= 5:
+        badges.append("Погодный наблюдатель: 5 проверок")
+    if dangerous >= 1:
+        badges.append("Заметил опасный мороз")
+    stats = [("Проверок", len(history)), ("Выводов «Остаться дома»", dangerous), ("Самая низкая ощущаемая", str(min_feels) + "°")]
+    return render_template("profile.html", user=user, stats=stats, badges=badges)

@@ -16,7 +16,7 @@
 <div class="flex items-center gap-3">
 {% if user %}
 <span class="bg-emerald-900 text-white px-3 py-1 rounded-full text-sm">{{ user.username }}</span>
-<a href="/logout" class="underline">Выйти</a>
+<a href="/profile" class="underline">Профиль</a><a href="/logout" class="underline">Выйти</a>
 {% else %}
 <a href="/login" class="underline">Вход</a>
 <a href="/register" class="bg-emerald-900 text-white px-3 py-1 rounded-full">Регистрация</a>
@@ -36,6 +36,7 @@
 <span class="border-2 border-stone-700 bg-white/70 rounded px-3 py-1">Где растёт: {{ plant.place }}</span>
 </div>
 <p class="text-lg leading-relaxed mt-6 text-center max-w-2xl mx-auto">{{ plant.description }}</p>
+{% if plant_photo %}<figure class="mt-6"><img src="{{ plant_photo.thumb }}" alt="{{ plant_photo.title }}" class="w-full max-h-96 object-cover rounded border-2 border-stone-700" loading="lazy"><figcaption class="text-sm text-stone-600 mt-1 text-center">Фото из Wikimedia Commons: <a class="underline" href="{{ plant_photo.url }}" target="_blank" rel="noopener">{{ plant_photo.title }}</a></figcaption></figure>{% endif %}
 <div class="text-center mt-8">
 {% if user %}
 {% if is_favorite %}

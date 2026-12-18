@@ -16,8 +16,8 @@
 <a href="/" class="text-2xl font-black tracking-wide">Коми<span class="text-lime-400">Тропа</span></a>
 <div class="hidden md:flex items-center gap-3">
 {% if user %}
-<span class="bg-lime-500 text-green-950 px-3 py-1 rounded-full font-bold text-sm">{{ user.username }}</span>
-<a href="/logout" class="underline">Выйти</a>
+<span class="bg-lime-500 text-green-950 px-3 py-1 rounded-full font-bold text-sm">{% if user.avatar_filename %}<img src="{{ url_for('static', filename='avatars/' + user.avatar_filename) }}" class="w-8 h-8 rounded-full object-cover inline-block align-middle" alt="Аватар">{% else %}<span class="inline-flex w-8 h-8 rounded-full bg-white/30 items-center justify-center font-bold align-middle">{{ user.username[:1]|upper }}</span>{% endif %} {{ user.username }}</span>
+<a href="/profile" class="underline">Профиль</a><a href="/logout" class="underline">Выйти</a>
 {% else %}
 <a href="/login" class="underline">Вход</a>
 <a href="/register" class="bg-lime-500 text-green-950 px-4 py-1.5 rounded-full font-bold">Регистрация</a>
@@ -130,7 +130,25 @@
 {% if user %}
 <section class="space-y-4">
 <div class="bg-white rounded-2xl shadow p-5">
-<h3 class="font-black mb-3">Добавить место на карту</h3>
+<h3 class="font-black mb-3">Найти место по названию</h3>
+<form method="get" class="flex gap-2 mb-3">
+<input name="place_q" class="field" placeholder="Населённый пункт или место, например Ыб" value="{{ place_query }}">
+<button class="bg-green-800 text-white px-3 rounded font-bold shrink-0">Найти</button>
+</form>
+{% if place_query and not place_results %}<p class="text-sm font-bold text-stone-600 mb-3">Ничего не найдено или нет интернета. Координаты можно ввести вручную ниже.</p>{% endif %}
+{% for result in place_results %}
+<form method="post" action="/add-place" class="border border-green-200 rounded p-3 mb-2">
+<div class="grid grid-cols-2 gap-2">
+<input name="name" class="field" value="{{ result.name }}">
+<input name="kind" class="field" value="{{ result.kind }}">
+<input type="hidden" name="lat" value="{{ result.lat }}">
+<input type="hidden" name="lon" value="{{ result.lon }}">
+</div>
+<p class="text-xs text-stone-500 mt-1">{{ result.display }}</p>
+<button class="mt-2 bg-green-800 text-white px-3 py-1.5 rounded font-bold text-sm">Добавить это место</button>
+</form>
+{% endfor %}
+<h3 class="font-black mb-3 mt-5">Добавить место вручную</h3>
 <form method="post" action="/add-place" class="grid grid-cols-2 gap-2">
 <input name="name" class="field" placeholder="Название" required>
 <input name="kind" class="field" placeholder="Тип места">

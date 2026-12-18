@@ -15,8 +15,8 @@
 <a href="/" class="text-2xl font-black drop-shadow">МорозШкола</a>
 <div class="hidden md:flex items-center gap-3">
 {% if user %}
-<span class="bg-white text-sky-900 px-3 py-1 rounded-full font-bold text-sm">{{ user.username }}</span>
-<a href="/logout" class="underline">Выйти</a>
+<span class="bg-white text-sky-900 px-3 py-1 rounded-full font-bold text-sm">{% if user.avatar_filename %}<img src="{{ url_for('static', filename='avatars/' + user.avatar_filename) }}" class="w-8 h-8 rounded-full object-cover inline-block align-middle" alt="Аватар">{% else %}<span class="inline-flex w-8 h-8 rounded-full bg-white/30 items-center justify-center font-bold align-middle">{{ user.username[:1]|upper }}</span>{% endif %} {{ user.username }}</span>
+<a href="/profile" class="underline">Профиль</a><a href="/logout" class="underline">Выйти</a>
 {% else %}
 <a href="/login" class="underline">Вход</a>
 <a href="/register" class="bg-white text-sky-900 px-4 py-1.5 rounded-full font-bold">Регистрация</a>
@@ -64,6 +64,29 @@
 
 <div class="bg-white rounded-3xl shadow-2xl p-5 text-sky-950">
 <h2 class="text-xl font-black mb-3">Живая погода по городу</h2>
+<form method="get" action="/search-city" class="space-y-2 border-b-2 border-sky-100 pb-4 mb-4">
+<label class="block text-sm font-bold">Найти любой город (Open-Meteo Geocoding)</label>
+<div class="flex flex-wrap gap-2">
+<input name="q" class="field flex-1 min-w-40" placeholder="Название города" value="{{ city_query }}">
+<select name="age_group" class="field !w-auto">
+<option value="младшая" {% if city_age == "младшая" %}selected{% endif %}>Младшая</option>
+<option value="средняя" {% if city_age == "средняя" %}selected{% endif %}>Средняя</option>
+<option value="старшая" {% if city_age == "старшая" %}selected{% endif %}>Старшая</option>
+</select>
+<button class="bg-sky-700 text-white font-bold px-4 rounded-xl">Найти город</button>
+</div>
+</form>
+{% if city_query and not city_results %}<p class="text-sm font-bold text-red-700 -mt-2 mb-3">Город не найден или нет интернета.</p>{% endif %}
+{% for result in city_results %}
+<form method="post" action="/by-city" class="border border-sky-200 rounded-xl p-3 mb-2 flex flex-wrap justify-between gap-2 items-center">
+<span class="font-bold">{{ result.label }}</span>
+<input type="hidden" name="city" value="{{ result.label }}">
+<input type="hidden" name="lat" value="{{ result.lat }}">
+<input type="hidden" name="lon" value="{{ result.lon }}">
+<input type="hidden" name="age_group" value="{{ city_age }}">
+<button class="bg-sky-700 text-white text-sm font-bold px-3 py-2 rounded-lg">Погода здесь</button>
+</form>
+{% endfor %}
 <form method="post" action="/by-city" class="space-y-3 border-b-2 border-sky-100 pb-4 mb-4">
 <select name="city" class="field">
 {% for city in cities %}<option>{{ city[0] }}</option>{% endfor %}

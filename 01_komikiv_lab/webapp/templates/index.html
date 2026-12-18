@@ -15,9 +15,9 @@
 <a href="/" class="text-2xl font-bold text-amber-900">КомиКыв.Лаб</a>
 <div class="hidden md:flex items-center gap-3">
 {% if user %}
-<span class="bg-amber-800 text-white px-3 py-1 rounded-full text-sm">{{ user.username }}</span>
+<span class="bg-amber-800 text-white px-3 py-1 rounded-full text-sm">{% if user.avatar_filename %}<img src="{{ url_for('static', filename='avatars/' + user.avatar_filename) }}" class="w-8 h-8 rounded-full object-cover inline-block align-middle" alt="Аватар">{% else %}<span class="inline-flex w-8 h-8 rounded-full bg-white/30 items-center justify-center font-bold align-middle">{{ user.username[:1]|upper }}</span>{% endif %} {{ user.username }}</span>
 <span class="border border-amber-800 px-3 py-1 rounded-full text-sm">Выучено: {{ known_ids|length }}</span>
-<a href="/logout" class="underline">Выйти</a>
+<a href="/profile" class="underline">Профиль</a><a href="/logout" class="underline">Выйти</a>
 {% else %}
 <a href="/login" class="underline">Вход</a>
 <a href="/register" class="bg-amber-800 text-white px-4 py-1 rounded-full">Регистрация</a>
@@ -84,6 +84,7 @@
 <div x-show="show" x-cloak class="mt-5 space-y-4">
 <p class="text-2xl">Перевод: <strong>{{ selected.russian }}</strong></p>
 <p class="italic">{{ selected.info }}</p>
+{% if word_info %}<div class="bg-emerald-50 border border-emerald-700 rounded p-3 text-sm"><strong>Справка из Викисловаря:</strong> {{ word_info.text }} <a class="underline font-bold" href="{{ word_info.source }}" target="_blank" rel="noopener">источник</a></div>{% endif %}
 <h3 class="font-bold text-lg">Учебные формы с суффиксами</h3>
 <div class="flex flex-wrap gap-2">
 {% for form in forms %}<span class="bg-amber-100 border border-amber-700 px-3 py-1 rounded-full">{{ form }}</span>{% endfor %}

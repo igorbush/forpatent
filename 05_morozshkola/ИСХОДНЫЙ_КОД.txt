@@ -50,7 +50,11 @@ def create_app():
 ======================================================================
 ФАЙЛ: webapp\auth.py
 ======================================================================
+import uuid
+from pathlib import Path
+
 from flask import Blueprint, redirect, render_template, request, session, url_for
+from werkzeug.utils import secure_filename
 from .extensions import db
 from .models import User
 
@@ -68,6 +72,21 @@ def require_login():
     if "user_id" not in session:
         return redirect(url_for("auth.login"))
     return None
+
+
+
+def save_avatar(upload, user_id):
+    name = secure_filename(upload.filename)
+    if not name:
+        return ""
+    parts = name.rsplit(".", 1)
+    if len(parts) != 2 or parts[1].lower() not in ["jpg", "jpeg", "png", "webp", "gif"]:
+        return ""
+    stored = str(user_id) + "_" + uuid.uuid4().hex + "_" + name
+    folder = Path(__file__).resolve().parent / "static" / "avatars"
+    folder.mkdir(parents=True, exist_ok=True)
+    upload.save(folder / stored)
+    return stored
 
 
 @auth_bp.route("/register", methods=["GET", "POST"])
@@ -89,6 +108,10 @@ def register():
                 user.set_password(password)
                 db.session.add(user)
                 db.session.commit()
+                avatar = request.files.get("avatar")
+                if avatar and avatar.filename:
+                    user.avatar_filename = save_avatar(avatar, user.id)
+                    db.session.commit()
                 session["user_id"] = user.id
                 session["username"] = user.username
                 return redirect(url_for("main.index"))
@@ -138,6 +161,8 @@ class User(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     username = db.Column(db.String(80), unique=True, nullable=False)
     password_hash = db.Column(db.String(255), nullable=False)
+    avatar_filename = db.Column(db.String(255), default="")
+    bio = db.Column(db.String(300), default="")
 
     def set_password(self, password):
         self.password_hash = generate_password_hash(password)
@@ -163,11 +188,23 @@ class Check(db.Model):
 ======================================================================
 ФАЙЛ: webapp\seed.py
 ======================================================================
+from sqlalchemy import inspect, text
 from .extensions import db
 from .models import Check, User
 
 
+
+def ensure_user_columns():
+    columns = [col["name"] for col in inspect(db.engine).get_columns("users")]
+    if "avatar_filename" not in columns:
+        db.session.execute(text("ALTER TABLE users ADD COLUMN avatar_filename VARCHAR(255) DEFAULT ''"))
+        db.session.commit()
+    if "bio" not in columns:
+        db.session.execute(text("ALTER TABLE users ADD COLUMN bio VARCHAR(300) DEFAULT ''"))
+        db.session.commit()
+
 def seed_data():
+    ensure_user_columns()
     demo = User.query.filter_by(username="demo").first()
     if demo is None:
         demo = User(username="demo")
@@ -192,9 +229,10 @@ import json
 import time
 import urllib.request
 from datetime import datetime
+from urllib.parse import urlencode
 
 from flask import Blueprint, redirect, render_template, request, url_for
-from .auth import current_user, require_login
+from .auth import current_user, require_login, save_avatar
 from .extensions import db
 from .models import Check
 
@@ -277,6 +315,23 @@ def fetch_hourly(city_name, lat, lon, age_group):
     return hourly
 
 
+def search_cities(query):
+    params = urlencode({"name": query, "count": 5, "language": "ru", "format": "json"})
+    url = "https://geocoding-api.open-meteo.com/v1/search?" + params
+    req = urllib.request.Request(url, headers={"User-Agent": "MorozShkola/1.0"})
+    with urllib.request.urlopen(req, timeout=5) as response:
+        data = json.loads(response.read().decode("utf-8"))
+    results = []
+    for item in data.get("results", []):
+        parts = []
+        for key in ["name", "admin1", "country"]:
+            value = str(item.get(key, "")).strip()
+            if value and value not in parts:
+                parts.append(value)
+        results.append({"label": ", ".join(parts), "lat": item.get("latitude"), "lon": item.get("longitude")})
+    return results
+
+
 def make_advice(feels, age_group):
     if age_group == "младшая":
         if feels <= -30:
@@ -343,7 +398,7 @@ def build_result(user, city, temp, wind, age_group):
     }
 
 
-def render_page(user, result=None, error=""):
+def render_page(user, result=None, error="", city_results=None, city_query="", city_age="средняя"):
     history = own_history(user)
     dangerous, min_feels = stats_for(history)
     return render_template(
@@ -352,6 +407,9 @@ def render_page(user, result=None, error=""):
         result=result,
         error=error,
         cities=CITIES,
+        city_results=city_results or [],
+        city_query=city_query,
+        city_age=city_age,
         dangerous=dangerous,
         min_feels=min_feels,
         user=user,
@@ -386,9 +444,17 @@ def by_city():
     city_name = request.form.get("city", "").strip()
     age_group = request.form.get("age_group", "средняя")
     selected = None
-    for city in CITIES:
-        if city[0] == city_name:
-            selected = city
+    try:
+        lat_value = float(request.form.get("lat", ""))
+        lon_value = float(request.form.get("lon", ""))
+        if city_name and -90 <= lat_value <= 90 and -180 <= lon_value <= 180:
+            selected = (city_name, lat_value, lon_value)
+    except ValueError:
+        selected = None
+    if selected is None:
+        for city in CITIES:
+            if city[0] == city_name:
+                selected = city
     if selected is None:
         return render_page(user, error="Город не найден в списке.")
     try:
@@ -411,6 +477,22 @@ def by_city():
     return render_page(user, result=result)
 
 
+@main_bp.route("/search-city")
+def search_city():
+    user = current_user()
+    query = request.args.get("q", "").strip()
+    age_group = request.args.get("age_group", "средняя")
+    if age_group not in ["младшая", "средняя", "старшая"]:
+        age_group = "средняя"
+    results = []
+    if query:
+        try:
+            results = search_cities(query)
+        except Exception:
+            results = []
+    return render_page(user, city_results=results, city_query=query, city_age=age_group)
+
+
 @main_bp.route("/delete/<int:check_id>", methods=["POST"])
 def delete_check(check_id):
     denied = require_login()
@@ -422,6 +504,35 @@ def delete_check(check_id):
         db.session.delete(record)
         db.session.commit()
     return redirect(url_for("main.index"))
+
+
+@main_bp.route("/profile", methods=["GET", "POST"])
+def profile():
+    denied = require_login()
+    if denied:
+        return denied
+    user = current_user()
+    if request.method == "POST":
+        user.bio = request.form.get("bio", "").strip()[:300]
+        avatar = request.files.get("avatar")
+        if avatar and avatar.filename:
+            saved = save_avatar(avatar, user.id)
+            if saved:
+                user.avatar_filename = saved
+        db.session.commit()
+        return redirect(url_for("main.profile"))
+
+    history = own_history(user)
+    dangerous, min_feels = stats_for(history)
+    badges = []
+    if len(history) >= 1:
+        badges.append("Первая проверка погоды")
+    if len(history) >= 5:
+        badges.append("Погодный наблюдатель: 5 проверок")
+    if dangerous >= 1:
+        badges.append("Заметил опасный мороз")
+    stats = [("Проверок", len(history)), ("Выводов «Остаться дома»", dangerous), ("Самая низкая ощущаемая", str(min_feels) + "°")]
+    return render_template("profile.html", user=user, stats=stats, badges=badges)
 
 
 ======================================================================
@@ -448,9 +559,10 @@ def delete_check(check_id):
 <div class="text-6xl text-center mb-2">−30°</div>
 <h1 class="text-2xl font-black text-center mb-4">{% if mode == "register" %}Регистрация{% else %}Вход{% endif %}</h1>
 {% if error %}<div class="bg-red-500/90 rounded p-3 mb-4 font-bold">{{ error }}</div>{% endif %}
-<form method="post" class="space-y-4">
+<form method="post" enctype="multipart/form-data" class="space-y-4">
 <label class="block font-bold">Логин<input name="username" class="field mt-1" required></label>
 <label class="block font-bold">Пароль<input name="password" type="password" class="field mt-1" required></label>
+{% if mode == "register" %}<label class="block font-bold mt-4">Аватар (необязательно)<input type="file" name="avatar" accept="image/*" class="field mt-1"></label>{% endif %}
 <button class="w-full bg-white text-sky-900 font-black py-2.5 rounded-xl hover:bg-sky-100">{% if mode == "register" %}Создать аккаунт{% else %}Войти{% endif %}</button>
 </form>
 {% if mode == "register" %}
@@ -485,8 +597,8 @@ def delete_check(check_id):
 <a href="/" class="text-2xl font-black drop-shadow">МорозШкола</a>
 <div class="hidden md:flex items-center gap-3">
 {% if user %}
-<span class="bg-white text-sky-900 px-3 py-1 rounded-full font-bold text-sm">{{ user.username }}</span>
-<a href="/logout" class="underline">Выйти</a>
+<span class="bg-white text-sky-900 px-3 py-1 rounded-full font-bold text-sm">{% if user.avatar_filename %}<img src="{{ url_for('static', filename='avatars/' + user.avatar_filename) }}" class="w-8 h-8 rounded-full object-cover inline-block align-middle" alt="Аватар">{% else %}<span class="inline-flex w-8 h-8 rounded-full bg-white/30 items-center justify-center font-bold align-middle">{{ user.username[:1]|upper }}</span>{% endif %} {{ user.username }}</span>
+<a href="/profile" class="underline">Профиль</a><a href="/logout" class="underline">Выйти</a>
 {% else %}
 <a href="/login" class="underline">Вход</a>
 <a href="/register" class="bg-white text-sky-900 px-4 py-1.5 rounded-full font-bold">Регистрация</a>
@@ -534,6 +646,29 @@ def delete_check(check_id):
 
 <div class="bg-white rounded-3xl shadow-2xl p-5 text-sky-950">
 <h2 class="text-xl font-black mb-3">Живая погода по городу</h2>
+<form method="get" action="/search-city" class="space-y-2 border-b-2 border-sky-100 pb-4 mb-4">
+<label class="block text-sm font-bold">Найти любой город (Open-Meteo Geocoding)</label>
+<div class="flex flex-wrap gap-2">
+<input name="q" class="field flex-1 min-w-40" placeholder="Название города" value="{{ city_query }}">
+<select name="age_group" class="field !w-auto">
+<option value="младшая" {% if city_age == "младшая" %}selected{% endif %}>Младшая</option>
+<option value="средняя" {% if city_age == "средняя" %}selected{% endif %}>Средняя</option>
+<option value="старшая" {% if city_age == "старшая" %}selected{% endif %}>Старшая</option>
+</select>
+<button class="bg-sky-700 text-white font-bold px-4 rounded-xl">Найти город</button>
+</div>
+</form>
+{% if city_query and not city_results %}<p class="text-sm font-bold text-red-700 -mt-2 mb-3">Город не найден или нет интернета.</p>{% endif %}
+{% for result in city_results %}
+<form method="post" action="/by-city" class="border border-sky-200 rounded-xl p-3 mb-2 flex flex-wrap justify-between gap-2 items-center">
+<span class="font-bold">{{ result.label }}</span>
+<input type="hidden" name="city" value="{{ result.label }}">
+<input type="hidden" name="lat" value="{{ result.lat }}">
+<input type="hidden" name="lon" value="{{ result.lon }}">
+<input type="hidden" name="age_group" value="{{ city_age }}">
+<button class="bg-sky-700 text-white text-sm font-bold px-3 py-2 rounded-lg">Погода здесь</button>
+</form>
+{% endfor %}
 <form method="post" action="/by-city" class="space-y-3 border-b-2 border-sky-100 pb-4 mb-4">
 <select name="city" class="field">
 {% for city in cities %}<option>{{ city[0] }}</option>{% endfor %}
@@ -590,6 +725,50 @@ def delete_check(check_id):
 </main>
 
 <script src="{{ url_for('static', filename='script.js') }}"></script>
+</body>
+</html>
+
+
+======================================================================
+ФАЙЛ: webapp\templates\profile.html
+======================================================================
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1e3a8a">
+<title>Профиль {{ user.username }} — МорозШкола</title>
+<script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
+<script defer src="{{ url_for('static', filename='vendor/alpine.js') }}"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="min-h-screen bg-gradient-to-b from-sky-400 via-cyan-300 to-blue-900 text-white">
+<header class="px-4 py-3 flex justify-between items-center max-w-6xl mx-auto gap-3">
+<a href="/" class="text-xl font-black drop-shadow">МорозШкола</a>
+<div class="flex gap-3 items-center"><a href="/" class="underline">Прогноз</a><a href="/logout" class="underline">Выйти</a></div>
+</header>
+<main class="max-w-3xl mx-auto p-4 space-y-5">
+<section class="bg-white/20 backdrop-blur border border-white/50 rounded-3xl shadow-2xl p-6 text-center">
+{% if user.avatar_filename %}<img src="{{ url_for('static', filename='avatars/' + user.avatar_filename) }}" alt="Аватар" class="w-24 h-24 rounded-full object-cover border-4 border-white mx-auto">{% else %}<div class="w-24 h-24 rounded-full bg-white text-sky-900 flex items-center justify-center text-4xl font-black mx-auto">{{ user.username[:1]|upper }}</div>{% endif %}
+<h1 class="text-3xl font-black mt-3">{{ user.username }}</h1>
+<p class="text-white/85 mt-1">{{ user.bio or "Наблюдатель северной погоды." }}</p>
+<div class="flex flex-wrap justify-center gap-2 mt-3">
+{% for badge in badges %}<span class="bg-white text-sky-900 px-3 py-1 rounded-full text-sm font-black">{{ badge }}</span>{% endfor %}
+</div>
+</section>
+<section class="grid grid-cols-3 gap-3">
+{% for label, value in stats %}<div class="bg-white/20 backdrop-blur border border-white/40 rounded-3xl p-4 text-center"><div class="text-2xl sm:text-3xl font-black break-words">{{ value }}</div><p class="text-sm text-white/80">{{ label }}</p></div>{% endfor %}
+</section>
+<section class="bg-white rounded-3xl shadow-2xl p-5 text-sky-950">
+<h2 class="font-bold text-xl mb-3">Профиль наблюдателя</h2>
+<form method="post" enctype="multipart/form-data" class="space-y-3">
+<label class="block font-bold text-sm">О себе<textarea name="bio" rows="3" maxlength="300" class="field mt-1">{{ user.bio }}</textarea></label>
+<label class="block font-bold text-sm">Новая аватарка<input type="file" name="avatar" accept="image/*" class="field mt-1"></label>
+<button class="bg-sky-700 text-white font-bold px-5 py-2 rounded">Сохранить профиль</button>
+</form>
+</section>
+</main>
 </body>
 </html>
 
@@ -679,4 +858,44 @@ pause
 ======================================================================
 Flask==3.1.3
 Flask-SQLAlchemy==3.1.1
+
+
+======================================================================
+ФАЙЛ: README.md
+======================================================================
+# МорозШкола — учебный прогноз опасных погодных условий для школьников.
+
+Структура проекта:
+app.py — точка входа
+webapp/__init__.py — фабрика приложения Flask
+webapp/extensions.py — SQLAlchemy
+webapp/models.py — модели User, Check
+webapp/auth.py — регистрация, вход, выход
+webapp/weather.py — расчёт ощущаемой температуры и история
+webapp/seed.py — демо-аккаунт и примеры проверок
+webapp/templates/ — HTML-шаблоны
+webapp/static/ — CSS и JavaScript
+
+Дизайн в этом проекте: погодное приложение, градиент неба и стеклянные карточки,
+Tailwind CSS + Alpine.js. Расчёт гостям, история после входа.
+Демо-аккаунт: demo / demo1234.
+
+Запуск:
+1. Откройте эту папку в терминале и выполните: pip install -r requirements.txt
+2. Выполните: python app.py (или запустите run.bat — он сам установит зависимости и запустит проект)
+3. Откройте: http://127.0.0.1:5000
+
+База данных Flask-SQLAlchemy создаётся в instance/data.db.
+Библиотеки Tailwind CSS и Alpine.js лежат локально в webapp/static/vendor/ — интернет для работы интерфейса не нужен.
+
+Новое: живая погода по 10 городам Коми с бесплатного Open-Meteo без API-ключа (ответ кэшируется на 10 минут); без интернета — ручной расчёт, как раньше.
+
+Killer-фича: почасовой график на 24 часа из Open-Meteo — столбцы окрашены по выводу для возраста и видно самое холодное время.
+
+Для конкурса «Код будущего»:
+Направление: Эффективные алгоритмы или Веб-разработка и управление базами данных.
+РИД: программа для ЭВМ (правила и расчёт ощущения холода) + база данных проверок.
+Алгоритм: формула ветро-холодового ощущения и объяснимое дерево порогов по возрасту.
+Апробация: ретроспективная проверка на прошлых зимних днях и опрос родителей.
+Авторский вклад и использование ИИ: заполняется командой по Приложению №2.
 

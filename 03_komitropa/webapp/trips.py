@@ -1,20 +1,54 @@
 import json
+import time
 import urllib.request
+from urllib.parse import urlencode
+from xml.sax.saxutils import escape as xml_escape
 
 from flask import Blueprint, Response, redirect, render_template, request, session, url_for
-from .auth import current_user, require_login
+from .auth import current_user, require_login, save_avatar
 from .extensions import db
 from .models import Favorite, Place, Route
 
 main_bp = Blueprint("main", __name__)
 
+WEATHER_CACHE = {}
+
+
+def search_places(query):
+    params = urlencode({"q": query, "format": "jsonv2", "limit": 5, "countrycodes": "ru", "accept-language": "ru"})
+    url = "https://nominatim.openstreetmap.org/search?" + params
+    req = urllib.request.Request(url, headers={"User-Agent": "KomitropaSchool/1.0"})
+    with urllib.request.urlopen(req, timeout=5) as response:
+        data = json.loads(response.read().decode("utf-8"))
+    results = []
+    for item in data:
+        display = item.get("display_name", "")
+        results.append(
+            {
+                "name": display.split(",")[0] if display else query,
+                "display": display,
+                "lat": item.get("lat", ""),
+                "lon": item.get("lon", ""),
+                "kind": item.get("type", item.get("class", "")),
+            }
+        )
+    return results
+
 
 def fetch_weather(lat, lon):
+    key = str(lat) + "," + str(lon)
+    now = time.time()
+    cached = WEATHER_CACHE.get(key)
+    if cached and now - cached[0] < 600:
+        return cached[1], cached[2]
     url = "https://api.open-meteo.com/v1/forecast?latitude=" + str(lat) + "&longitude=" + str(lon) + "&current=temperature_2m,wind_speed_10m&wind_speed_unit=ms"
     req = urllib.request.Request(url, headers={"User-Agent": "Komitropa/1.0"})
     with urllib.request.urlopen(req, timeout=10) as response:
         data = json.loads(response.read().decode("utf-8"))
-    return round(data["current"]["temperature_2m"]), round(data["current"]["wind_speed_10m"])
+    temp = round(data["current"]["temperature_2m"])
+    wind = round(data["current"]["wind_speed_10m"])
+    WEATHER_CACHE[key] = (now, temp, wind)
+    return temp, wind
 
 
 def build_edges(season):
@@ -101,6 +135,14 @@ def index():
     places = Place.query.order_by(Place.name).all()
     routes = Route.query.all()
 
+    place_query = request.args.get("place_q", "").strip()
+    place_results = []
+    if place_query:
+        try:
+            place_results = search_places(place_query)
+        except Exception:
+            place_results = []
+
     start = request.args.get("start", places[0].name if places else "")
     finish = request.args.get("finish", places[-1].name if places else "")
     season = request.args.get("season", "summer")
@@ -151,6 +193,8 @@ def index():
         weather=weather,
         route_path=route_path,
         places_data=places_data,
+        place_query=place_query,
+        place_results=place_results,
         user=user,
         favorites=favorites,
     )
@@ -172,11 +216,11 @@ def route_file():
     lines = []
     lines.append('<?xml version="1.0" encoding="UTF-8"?>')
     lines.append('<gpx version="1.1" creator="Komitropa" xmlns="http://www.topografix.com/GPX/1/1">')
-    lines.append("<trk><name>" + start + " - " + finish + "</name><trkseg>")
+    lines.append("<trk><name>" + xml_escape(start) + " - " + xml_escape(finish) + "</name><trkseg>")
     for name in path:
         place = by_name.get(name)
         if place:
-            lines.append('<trkpt lat="' + str(place.lat) + '" lon="' + str(place.lon) + '"><name>' + place.name + "</name></trkpt>")
+            lines.append('<trkpt lat="' + str(place.lat) + '" lon="' + str(place.lon) + '"><name>' + xml_escape(place.name) + "</name></trkpt>")
     lines.append("</trkseg></trk></gpx>")
     gpx = "\n".join(lines)
     return Response(gpx, mimetype="application/gpx+xml", headers={"Content-Disposition": "attachment; filename=route.gpx"})
@@ -327,3 +371,37 @@ def delete_favorite(favorite_id):
         db.session.delete(favorite)
         db.session.commit()
     return redirect(url_for("main.index"))
+
+
+@main_bp.route("/profile", methods=["GET", "POST"])
+def profile():
+    denied = require_login()
+    if denied:
+        return denied
+    user = current_user()
+    if request.method == "POST":
+        user.bio = request.form.get("bio", "").strip()[:300]
+        avatar = request.files.get("avatar")
+        if avatar and avatar.filename:
+            saved = save_avatar(avatar, user.id)
+            if saved:
+                user.avatar_filename = saved
+        db.session.commit()
+        return redirect(url_for("main.profile"))
+
+    favorites = Favorite.query.filter_by(user_id=user.id).all()
+    total_hours = 0
+    winter_count = 0
+    for item in favorites:
+        total_hours = total_hours + item.hours
+        if item.season == "winter":
+            winter_count = winter_count + 1
+    badges = []
+    if len(favorites) >= 1:
+        badges.append("Первая тропа сохранена")
+    if len(favorites) >= 3:
+        badges.append("Путешественник: 3 маршрута")
+    if winter_count >= 1:
+        badges.append("Зимняя тропа пройдена")
+    stats = [("Сохранено маршрутов", len(favorites)), ("Часов в пути", round(total_hours, 1)), ("Зимних маршрутов", winter_count)]
+    return render_template("profile.html", user=user, stats=stats, badges=badges, favorites=favorites)

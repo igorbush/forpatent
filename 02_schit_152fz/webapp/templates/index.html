@@ -15,9 +15,9 @@
 <a href="/" class="text-xl font-bold text-emerald-300">[ Щит 152-ФЗ ]</a>
 <div class="hidden md:flex items-center gap-3 text-sm">
 {% if user %}
-<span class="text-emerald-400">operator: {{ user.username }}</span>
+<span class="text-emerald-400">operator: {% if user.avatar_filename %}<img src="{{ url_for('static', filename='avatars/' + user.avatar_filename) }}" class="w-8 h-8 rounded-full object-cover inline-block align-middle" alt="Аватар">{% else %}<span class="inline-flex w-8 h-8 rounded-full bg-white/30 items-center justify-center font-bold align-middle">{{ user.username[:1]|upper }}</span>{% endif %} {{ user.username }}</span>
 <span class="text-red-400">● online</span>
-<a href="/logout" class="border border-emerald-600 px-3 py-1 rounded hover:bg-emerald-800">Выйти</a>
+<a href="/profile" class="underline">Профиль</a><a href="/logout" class="border border-emerald-600 px-3 py-1 rounded hover:bg-emerald-800">Выйти</a>
 {% else %}
 <span class="text-red-400">● guest</span>
 <a href="/login" class="underline">Вход</a>

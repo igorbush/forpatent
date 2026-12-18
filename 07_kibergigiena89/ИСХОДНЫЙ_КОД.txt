@@ -50,7 +50,11 @@ def create_app():
 ======================================================================
 ФАЙЛ: webapp\auth.py
 ======================================================================
+import uuid
+from pathlib import Path
+
 from flask import Blueprint, redirect, render_template, request, session, url_for
+from werkzeug.utils import secure_filename
 from .extensions import db
 from .models import User
 
@@ -68,6 +72,21 @@ def require_login():
     if "user_id" not in session:
         return redirect(url_for("auth.login"))
     return None
+
+
+
+def save_avatar(upload, user_id):
+    name = secure_filename(upload.filename)
+    if not name:
+        return ""
+    parts = name.rsplit(".", 1)
+    if len(parts) != 2 or parts[1].lower() not in ["jpg", "jpeg", "png", "webp", "gif"]:
+        return ""
+    stored = str(user_id) + "_" + uuid.uuid4().hex + "_" + name
+    folder = Path(__file__).resolve().parent / "static" / "avatars"
+    folder.mkdir(parents=True, exist_ok=True)
+    upload.save(folder / stored)
+    return stored
 
 
 @auth_bp.route("/register", methods=["GET", "POST"])
@@ -89,6 +108,10 @@ def register():
                 user.set_password(password)
                 db.session.add(user)
                 db.session.commit()
+                avatar = request.files.get("avatar")
+                if avatar and avatar.filename:
+                    user.avatar_filename = save_avatar(avatar, user.id)
+                    db.session.commit()
                 session["user_id"] = user.id
                 session["username"] = user.username
                 return redirect(url_for("main.index"))
@@ -138,6 +161,8 @@ class User(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     username = db.Column(db.String(80), unique=True, nullable=False)
     password_hash = db.Column(db.String(255), nullable=False)
+    avatar_filename = db.Column(db.String(255), default="")
+    bio = db.Column(db.String(300), default="")
 
     def set_password(self, password):
         self.password_hash = generate_password_hash(password)
@@ -177,7 +202,7 @@ import hashlib
 import urllib.request
 
 from flask import Blueprint, redirect, render_template, request, url_for
-from .auth import current_user, require_login
+from .auth import current_user, require_login, save_avatar
 from .extensions import db
 from .models import Attempt, Question
 
@@ -354,14 +379,68 @@ def delete_attempt(attempt_id):
     return redirect(url_for("main.index"))
 
 
+@main_bp.route("/profile", methods=["GET", "POST"])
+def profile():
+    denied = require_login()
+    if denied:
+        return denied
+    user = current_user()
+    if request.method == "POST":
+        user.bio = request.form.get("bio", "").strip()[:300]
+        avatar = request.files.get("avatar")
+        if avatar and avatar.filename:
+            saved = save_avatar(avatar, user.id)
+            if saved:
+                user.avatar_filename = saved
+        db.session.commit()
+        return redirect(url_for("main.profile"))
+
+    attempts = Attempt.query.filter_by(user_id=user.id).all()
+    best = 0
+    total_score = 0
+    for attempt in attempts:
+        total_score = total_score + attempt.score
+        if attempt.score > best:
+            best = attempt.score
+    if best >= 5:
+        rank = "Киберэксперт"
+    elif best >= 3:
+        rank = "Кибербоец"
+    elif attempts:
+        rank = "Новобранец"
+    else:
+        rank = "Ещё без игры"
+    badges = []
+    if attempts:
+        badges.append("Первая игра пройдена")
+    if best >= 3:
+        badges.append("Точный глаз: 3+ правильных ответа")
+    if best >= 5:
+        badges.append("Киберэксперт: максимум в раунде")
+    stats = [("Игр сыграно", len(attempts)), ("Лучший результат", best), ("Всего баллов", total_score), ("Ранг", rank)]
+    return render_template("profile.html", user=user, stats=stats, badges=badges)
+
+
 ======================================================================
 ФАЙЛ: webapp\seed.py
 ======================================================================
+from sqlalchemy import inspect, text
 from .extensions import db
 from .models import Question, User
 
 
+
+def ensure_user_columns():
+    columns = [col["name"] for col in inspect(db.engine).get_columns("users")]
+    if "avatar_filename" not in columns:
+        db.session.execute(text("ALTER TABLE users ADD COLUMN avatar_filename VARCHAR(255) DEFAULT ''"))
+        db.session.commit()
+    if "bio" not in columns:
+        db.session.execute(text("ALTER TABLE users ADD COLUMN bio VARCHAR(300) DEFAULT ''"))
+        db.session.commit()
+
 def seed_data():
+    ensure_user_columns()
     if not User.query.filter_by(username="demo").first():
         demo = User(username="demo")
         demo.set_password("demo1234")
@@ -429,9 +508,10 @@ def seed_data():
 <div class="text-center text-5xl mb-2">🎮</div>
 <h1 class="text-2xl font-black text-center">{% if mode == "register" %}Новый игрок{% else %}Вход игрока{% endif %}</h1>
 {% if error %}<div class="bg-red-600 rounded p-3 my-4 font-bold">{{ error }}</div>{% endif %}
-<form method="post" class="space-y-4 mt-4">
+<form method="post" enctype="multipart/form-data" class="space-y-4 mt-4">
 <label class="block font-bold">Логин<input name="username" class="field mt-1" required></label>
 <label class="block font-bold">Пароль<input name="password" type="password" class="field mt-1" required></label>
+{% if mode == "register" %}<label class="block font-bold mt-4">Аватар (необязательно)<input type="file" name="avatar" accept="image/*" class="field mt-1"></label>{% endif %}
 <button class="w-full bg-pink-600 hover:bg-pink-500 font-black py-2.5 rounded-xl">{% if mode == "register" %}Создать аккаунт{% else %}Играть{% endif %}</button>
 </form>
 {% if mode == "register" %}
@@ -466,8 +546,8 @@ def seed_data():
 <a href="/" class="text-2xl font-black">КиберГигиена <span class="text-pink-400">89</span></a>
 <div class="hidden md:flex items-center gap-3">
 {% if user %}
-<span class="bg-emerald-400 text-indigo-950 px-3 py-1 rounded-full font-black text-sm">PLAYER: {{ user.username }}</span>
-<a href="/logout" class="underline">Выйти</a>
+<span class="bg-emerald-400 text-indigo-950 px-3 py-1 rounded-full font-black text-sm">PLAYER: {% if user.avatar_filename %}<img src="{{ url_for('static', filename='avatars/' + user.avatar_filename) }}" class="w-8 h-8 rounded-full object-cover inline-block align-middle" alt="Аватар">{% else %}<span class="inline-flex w-8 h-8 rounded-full bg-white/30 items-center justify-center font-bold align-middle">{{ user.username[:1]|upper }}</span>{% endif %} {{ user.username }}</span>
+<a href="/profile" class="underline">Профиль</a><a href="/logout" class="underline">Выйти</a>
 {% else %}
 <a href="/login" class="underline">Вход</a>
 <a href="/register" class="bg-pink-600 px-4 py-1.5 rounded-full font-bold">Регистрация</a>
@@ -614,6 +694,51 @@ def seed_data():
 </main>
 
 <script src="{{ url_for('static', filename='script.js') }}"></script>
+</body>
+</html>
+
+
+======================================================================
+ФАЙЛ: webapp\templates\profile.html
+======================================================================
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1e1b4b">
+<title>Игрок {{ user.username }} — КиберГигиена 89</title>
+<script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
+<script defer src="{{ url_for('static', filename='vendor/alpine.js') }}"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="bg-indigo-950 text-white min-h-screen" style="background-image: radial-gradient(circle at 15% 10%, rgb(109, 40, 217) 0, transparent 32%), radial-gradient(circle at 90% 20%, rgb(219, 39, 119) 0, transparent 28%);">
+<header class="px-4 py-3 flex justify-between items-center max-w-6xl mx-auto gap-3">
+<a href="/" class="text-xl font-black">КиберГигиена <span class="text-pink-400">89</span></a>
+<div class="flex gap-3 items-center"><a href="/" class="underline">Игра</a><a href="/logout" class="underline">Выйти</a></div>
+</header>
+<main class="max-w-3xl mx-auto p-4 space-y-5">
+<section class="neon-card bg-indigo-900/90 border-2 border-violet-500 rounded-3xl p-6 text-center">
+{% if user.avatar_filename %}<img src="{{ url_for('static', filename='avatars/' + user.avatar_filename) }}" alt="Аватар" class="w-24 h-24 rounded-full object-cover border-4 border-pink-500 mx-auto">{% else %}<div class="w-24 h-24 rounded-full bg-gradient-to-br from-pink-600 to-violet-600 flex items-center justify-center text-4xl font-black mx-auto">{{ user.username[:1]|upper }}</div>{% endif %}
+<p class="text-cyan-300 font-bold mt-3">PLAYER PROFILE</p>
+<h1 class="text-3xl font-black">{{ user.username }}</h1>
+<p class="text-violet-200 mt-1">{{ user.bio or "Игрок, который учится не попадаться на уловки сети." }}</p>
+<div class="flex flex-wrap justify-center gap-2 mt-3">
+{% for badge in badges %}<span class="bg-pink-600 px-3 py-1 rounded-full text-sm font-black">{{ badge }}</span>{% endfor %}
+</div>
+</section>
+<section class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+{% for label, value in stats %}<div class="bg-indigo-900/80 border border-violet-500 rounded-2xl p-4 text-center"><div class="text-2xl sm:text-3xl font-black text-cyan-300 break-words">{{ value }}</div><p class="text-sm text-violet-200">{{ label }}</p></div>{% endfor %}
+</section>
+<section class="bg-indigo-900/80 border border-violet-700 rounded-3xl p-5">
+<h2 class="font-bold text-xl mb-3">Настройки игрока</h2>
+<form method="post" enctype="multipart/form-data" class="space-y-3">
+<label class="block font-bold text-sm">О себе<textarea name="bio" rows="3" maxlength="300" class="field mt-1">{{ user.bio }}</textarea></label>
+<label class="block font-bold text-sm">Новая аватарка<input type="file" name="avatar" accept="image/*" class="field mt-1"></label>
+<button class="bg-pink-600 hover:bg-pink-500 font-bold px-5 py-2 rounded-xl">Сохранить профиль</button>
+</form>
+</section>
+</main>
 </body>
 </html>
 
@@ -806,4 +931,44 @@ pause
 ======================================================================
 Flask==3.1.3
 Flask-SQLAlchemy==3.1.1
+
+
+======================================================================
+ФАЙЛ: README.md
+======================================================================
+# КиберГигиена 89 — проверка пароля и неоновая викторина по цифровой безопасности.
+
+Структура проекта:
+app.py — точка входа
+webapp/__init__.py — фабрика приложения Flask
+webapp/extensions.py — SQLAlchemy
+webapp/models.py — модели User, Question, Attempt
+webapp/auth.py — регистрация, вход, выход
+webapp/quiz.py — проверка пароля, викторина и результаты
+webapp/seed.py — демо-аккаунт и стартовые вопросы
+webapp/templates/ — HTML-шаблоны
+webapp/static/ — CSS и JavaScript
+
+Дизайн в этом проекте: тёмная неоновая игра, Tailwind CSS + Alpine.js.
+Проверка пароля всем, викторина после входа. Демо: demo / demo1234.
+Пароли игроков не сохраняются: проверка пароля на сервере идёт методом POST и не попадает в адресную строку, в базе лежат только баллы викторины.
+
+Запуск:
+1. Откройте эту папку в терминале и выполните: pip install -r requirements.txt
+2. Выполните: python app.py (или запустите run.bat — он сам установит зависимости и запустит проект)
+3. Откройте: http://127.0.0.1:5000
+
+База данных Flask-SQLAlchemy создаётся в instance/data.db.
+Библиотеки Tailwind CSS и Alpine.js лежат локально в webapp/static/vendor/ — интернет для работы интерфейса не нужен.
+
+Новое: генератор надёжного пароля в браузере и текстовый уровень (слабый, средний, хороший) при живой проверке.
+
+Killer-фича: проверка пароля по базе утечек Have I Been Pwned без отправки самого пароля (только префикс SHA-1) и живая оценка времени полного перебора в браузере.
+
+Для конкурса «Код будущего»:
+Направление: Системное программирование и информационная безопасность.
+РИД: программа для ЭВМ (оценка пароля и учебный тренажёр) + база данных вопросов и попыток.
+Алгоритм: скоринг энтропии пароля по длине, цифрам, регистру и символам.
+Апробация: урок информатики с замером результата до и после викторины.
+Авторский вклад и использование ИИ: заполняется командой по Приложению №2.
 

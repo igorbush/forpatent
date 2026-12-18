@@ -18,9 +18,10 @@
 <div class="bg-white border-4 border-stone-900 rounded shadow-xl p-6">
 <h1 class="text-2xl font-black text-center">{% if mode == "register" %}Регистрация{% else %}Вход{% endif %}</h1>
 {% if error %}<div class="bg-red-100 border-2 border-red-700 text-red-800 rounded p-3 my-4 font-bold">{{ error }}</div>{% endif %}
-<form method="post" class="space-y-4">
+<form method="post" enctype="multipart/form-data" class="space-y-4">
 <label class="block font-bold">Логин<input name="username" class="field mt-1" required></label>
 <label class="block font-bold">Пароль<input name="password" type="password" class="field mt-1" required></label>
+{% if mode == "register" %}<label class="block font-bold mt-4">Аватар (необязательно)<input type="file" name="avatar" accept="image/*" class="field mt-1"></label>{% endif %}
 <button class="w-full bg-yellow-400 border-2 border-stone-900 font-black py-2 rounded hover:bg-yellow-300">{% if mode == "register" %}Создать аккаунт{% else %}Войти{% endif %}</button>
 </form>
 {% if mode == "register" %}

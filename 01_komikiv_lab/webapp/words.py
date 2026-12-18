@@ -1,11 +1,47 @@
+import json
 import random
+import urllib.request
+from urllib.parse import quote
 
 from flask import Blueprint, redirect, render_template, request, session, url_for
-from .auth import current_user, require_login
+from .auth import current_user, require_login, save_avatar
 from .extensions import db
 from .models import Progress, Word
 
 main_bp = Blueprint("main", __name__)
+
+WORD_INFO_CACHE = {}
+
+
+def fetch_word_info(word):
+    if word in WORD_INFO_CACHE:
+        return WORD_INFO_CACHE[word]
+    result = None
+    for host in ["en.wiktionary.org", "ru.wiktionary.org"]:
+        url = (
+            "https://" + host + "/w/api.php?action=query&prop=extracts&explaintext=1&exintro=1&titles="
+            + quote(word) + "&format=json"
+        )
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "KomikivLab/1.0"})
+            with urllib.request.urlopen(req, timeout=3) as response:
+                data = json.loads(response.read().decode("utf-8"))
+        except Exception:
+            continue
+        pages = data.get("query", {}).get("pages", {})
+        for page in pages.values():
+            extract = page.get("extract", "").strip()
+            if "missing" not in page and extract:
+                result = {
+                    "text": extract[:600],
+                    "source": "https://" + host + "/wiki/" + quote(word),
+                    "host": host,
+                }
+                break
+        if result:
+            break
+    WORD_INFO_CACHE[word] = result
+    return result
 
 
 @main_bp.route("/")
@@ -49,6 +85,13 @@ def index():
     for word in training:
         training_data.append({"id": word.id, "komi": word.komi, "russian": word.russian})
 
+    word_info = None
+    if selected:
+        try:
+            word_info = fetch_word_info(selected.komi)
+        except Exception:
+            word_info = None
+
     forms = []
     if selected:
         for suffix in ["", "ö", "лы", "ысь", "öй"]:
@@ -61,6 +104,7 @@ def index():
         query=query,
         training=training,
         training_data=training_data,
+        word_info=word_info,
         selected=selected,
         forms=forms,
         user=user,
@@ -117,3 +161,39 @@ def forget_word(word_id):
         db.session.delete(row)
         db.session.commit()
     return redirect(url_for("main.index", word_id=word_id))
+
+
+@main_bp.route("/profile", methods=["GET", "POST"])
+def profile():
+    denied = require_login()
+    if denied:
+        return denied
+    user = current_user()
+    if request.method == "POST":
+        user.bio = request.form.get("bio", "").strip()[:300]
+        avatar = request.files.get("avatar")
+        if avatar and avatar.filename:
+            saved = save_avatar(avatar, user.id)
+            if saved:
+                user.avatar_filename = saved
+        db.session.commit()
+        return redirect(url_for("main.profile"))
+
+    known = Progress.query.filter_by(user_id=user.id).count()
+    if known >= 10:
+        level = "Мастер слова"
+    elif known >= 6:
+        level = "Знаток"
+    elif known >= 3:
+        level = "Ученик"
+    else:
+        level = "Новичок"
+    badges = []
+    if known >= 3:
+        badges.append("Первые шаги: 3 слова")
+    if known >= 6:
+        badges.append("Серия знаний: 6 слов")
+    if known >= 10:
+        badges.append("Мастер слова: 10 слов")
+    stats = [("Выучено слов", known), ("Всего слов", Word.query.count()), ("Ваш уровень", level)]
+    return render_template("profile.html", user=user, stats=stats, badges=badges)
