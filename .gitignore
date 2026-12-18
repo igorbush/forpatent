@@ -56,3 +56,6 @@ htmlcov/
 
 # Node modules if they appear later
 node_modules/
+
+# User-uploaded photos in projects 06 and 08
+**/static/uploads/

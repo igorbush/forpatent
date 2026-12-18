@@ -413,6 +413,54 @@ def route_file():
     return Response(gpx, mimetype="application/gpx+xml", headers={"Content-Disposition": "attachment; filename=route.gpx"})
 
 
+@main_bp.route("/memo")
+def memo():
+    start = request.args.get("start", "").strip()
+    finish = request.args.get("finish", "").strip()
+    season = request.args.get("season", "summer")
+    if season not in ["summer", "winter"]:
+        season = "summer"
+    path, hours, total_km, dangers = find_dijkstra(build_edges(season), start, finish)
+    weather = None
+    finish_place = Place.query.filter_by(name=finish).first()
+    if path and finish_place:
+        try:
+            weather = fetch_weather(finish_place.lat, finish_place.lon)
+        except Exception:
+            weather = None
+
+    checklist = []
+    if season == "winter":
+        checklist.append("Тёплая одежда, шапка и запасные носки")
+        checklist.append("Термос с горячим питьём")
+        checklist.append("Пауэрбанк: телефоны на морозе разряжаются быстрее")
+    else:
+        checklist.append("Запас воды и головной убор")
+        checklist.append("Защита от клещей и насекомых")
+        checklist.append("Солнцезащитные средства")
+    if hours >= 3:
+        checklist.append("Перекус на весь путь")
+    if weather and weather[0] <= -20:
+        checklist.append("Сильный мороз: проверяйте открытые участки кожи каждые 15 минут")
+    if weather and weather[1] >= 10:
+        checklist.append("Сильный ветер: закройте шею и лицо")
+    checklist.append("Загруженный GPX-трек или карта маршрута")
+    checklist.append("Сообщите дома начало и конец маршрута")
+
+    return render_template(
+        "memo.html",
+        start=start,
+        finish=finish,
+        season=season,
+        path=path,
+        hours=hours,
+        total_km=total_km,
+        dangers=dangers,
+        weather=weather,
+        checklist=checklist,
+    )
+
+
 @main_bp.route("/add-place", methods=["POST"])
 def add_place():
     denied = require_login()
@@ -631,7 +679,7 @@ def delete_favorite(favorite_id):
 {% if weather %}
 <p class="mt-3 bg-sky-100 border border-sky-600 rounded p-2 text-sm font-bold text-sky-900">Сейчас в пункте назначения ({{ finish }}): {{ weather[0] }}°C, ветер {{ weather[1] }} м/с. Погода — Open-Meteo, без ключа.</p>
 {% endif %}
-<p class="mt-3"><a class="bg-stone-900 text-white px-3 py-1.5 rounded font-bold inline-block" href="/route.gpx?start={{ start|urlencode }}&finish={{ finish|urlencode }}&season={{ season }}">Скачать памятку маршрута (GPX)</a></p>
+<p class="mt-3 flex flex-wrap gap-2"><a class="bg-stone-900 text-white px-3 py-1.5 rounded font-bold inline-block" href="/route.gpx?start={{ start|urlencode }}&finish={{ finish|urlencode }}&season={{ season }}">Скачать маршрут (GPX)</a><a class="border-2 border-green-800 text-green-900 px-3 py-1.5 rounded font-bold inline-block" href="/memo?start={{ start|urlencode }}&finish={{ finish|urlencode }}&season={{ season }}">Печатная памятка</a></p>
 {% if user %}
 <form method="post" action="/save-favorite" class="mt-4">
 <input type="hidden" name="start" value="{{ start }}">
@@ -721,6 +769,62 @@ window.routePath = {{ route_path|tojson }};
 </script>
 <script src="{{ url_for('static', filename='map.js') }}"></script>
 <script src="{{ url_for('static', filename='script.js') }}"></script>
+</body>
+</html>
+
+
+======================================================================
+ФАЙЛ: webapp\templates\memo.html
+======================================================================
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Памятка маршрута — КомиТропа</title>
+<script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="bg-stone-100 min-h-screen text-stone-900">
+<main class="max-w-3xl mx-auto bg-white shadow-xl my-6 p-8 border-t-8 border-green-800">
+<div class="flex flex-wrap justify-between gap-3 print:hidden">
+<a href="/?start={{ start|urlencode }}&finish={{ finish|urlencode }}&season={{ season }}" class="underline font-bold text-green-900">← Назад к маршруту</a>
+<button onclick="window.print()" class="bg-green-800 text-white font-bold px-4 py-2 rounded">Печать / сохранить PDF</button>
+</div>
+
+<h1 class="text-3xl font-black mt-4">Памятка маршрута</h1>
+<p class="text-stone-600">КомиТропа · сезон: {% if season == "winter" %}зима{% else %}лето{% endif %} · учебные расстояния</p>
+
+{% if path %}
+<div class="border-2 border-stone-900 rounded p-4 mt-5">
+<p class="text-sm uppercase tracking-widest font-bold text-stone-500">Маршрут</p>
+<p class="text-2xl font-black mt-1">{{ path|join(" → ") }}</p>
+<p class="mt-2">Длина: <strong>{{ total_km }} км</strong> · Время в пути: <strong>{{ hours }} ч</strong></p>
+{% if weather %}
+<p class="mt-1">Погода в пункте назначения сейчас: <strong>{{ weather[0] }}°C, ветер {{ weather[1] }} м/с</strong> (Open-Meteo)</p>
+{% endif %}
+</div>
+
+{% if dangers %}
+<h2 class="text-xl font-black mt-6">Осторожно на пути</h2>
+<ul class="list-disc pl-6 mt-2 space-y-1">
+{% for danger in dangers %}<li>{{ danger }}</li>{% endfor %}
+</ul>
+{% endif %}
+
+<h2 class="text-xl font-black mt-6">Чек-лист перед выходом</h2>
+<ul class="mt-2 space-y-2">
+{% for item in checklist %}
+<li class="flex gap-2"><span class="inline-block w-5 h-5 border-2 border-stone-800 rounded-sm shrink-0 mt-0.5"></span><span>{{ item }}</span></li>
+{% endfor %}
+</ul>
+
+<div class="border border-dashed border-stone-600 rounded p-4 mt-6 text-sm">
+<strong>Если что-то пошло не так:</strong> остановитесь в ближайшем населённом пункте, зарядите телефон и сообщите о своём местоположении по номеру 112.
+</div>
+{% else %}
+<p class="mt-5 font-bold text-red-700">Маршрут не найден. Вернитесь на карту и выберите другие пункты.</p>
+{% endif %}
+</main>
 </body>
 </html>
 

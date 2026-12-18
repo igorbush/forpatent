@@ -76,6 +76,23 @@ def check_text(text):
     return clean, counts, links, snils_total, snils_ok
 
 
+def risk_info(total, warnings, snils_total, snils_ok):
+    score = total + len(warnings) * 2 + (snils_total - snils_ok) * 2
+    if score == 0:
+        level = "Чисто"
+        advice = "Персональных данных и подозрительных ссылок не найдено."
+    elif score <= 3:
+        level = "Низкий"
+        advice = "Есть единичные находки. Проверьте очищенный текст перед публикацией."
+    elif score <= 8:
+        level = "Средний"
+        advice = "Много находок или рисков. Публиковать исходный текст нельзя, используйте очищенный."
+    else:
+        level = "Высокий"
+        advice = "Документ опасен для публикации. Уберите все находки и подозрительные ссылки."
+    return {"score": score, "level": level, "advice": advice}
+
+
 @main_bp.route("/")
 def index():
     user = current_user()
@@ -92,6 +109,7 @@ def index():
         warnings=[],
         snils_total=0,
         snils_ok=0,
+        risk=None,
         user=user,
     )
 
@@ -103,6 +121,41 @@ def download_clean():
         return denied
     text = request.form.get("text", "")
     return Response(text, mimetype="text/plain; charset=utf-8", headers={"Content-Disposition": "attachment; filename=cleaned.txt"})
+
+
+@main_bp.route("/download-report", methods=["POST"])
+def download_report():
+    denied = require_login()
+    if denied:
+        return denied
+    text = request.form.get("text", "")
+    clean_text, counts, warnings, snils_total, snils_ok = check_text(text)
+    total = 0
+    for name, count in counts:
+        total = total + count
+    risk = risk_info(total, warnings, snils_total, snils_ok)
+    lines = []
+    lines.append("Отчёт проверки документа — Щит 152-ФЗ")
+    lines.append("Уровень риска: " + risk["level"] + " (баллы: " + str(risk["score"]) + ")")
+    lines.append("Рекомендация: " + risk["advice"])
+    lines.append("")
+    lines.append("Найдено совпадений:")
+    for name, count in counts:
+        lines.append("- " + name + ": " + str(count))
+    lines.append("- Всего: " + str(total))
+    lines.append("- СНИЛС с верной контрольной суммой: " + str(snils_ok) + " из " + str(snils_total))
+    lines.append("")
+    lines.append("Подозрительные ссылки:")
+    if warnings:
+        for warning in warnings:
+            lines.append("- " + warning)
+    else:
+        lines.append("- подозрительных ссылок не найдено")
+    lines.append("")
+    lines.append("Очищенный текст:")
+    lines.append(clean_text)
+    report = "\n".join(lines)
+    return Response(report, mimetype="text/plain; charset=utf-8", headers={"Content-Disposition": "attachment; filename=shield-report.txt"})
 
 
 @main_bp.route("/check", methods=["POST"])
@@ -139,6 +192,7 @@ def check():
         warnings=warnings,
         snils_total=snils_total,
         snils_ok=snils_ok,
+        risk=risk_info(total, warnings, snils_total, snils_ok),
         user=user,
     )
 

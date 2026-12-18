@@ -243,6 +243,10 @@ def index():
         random.shuffle(training)
         training = training[:8]
 
+    training_data = []
+    for word in training:
+        training_data.append({"id": word.id, "komi": word.komi, "russian": word.russian})
+
     forms = []
     if selected:
         for suffix in ["", "ö", "лы", "ысь", "öй"]:
@@ -254,6 +258,7 @@ def index():
         total_count=len(all_words),
         query=query,
         training=training,
+        training_data=training_data,
         selected=selected,
         forms=forms,
         user=user,
@@ -461,8 +466,36 @@ def forget_word(word_id):
 <div class="bg-white border border-amber-800 rounded p-4 shadow"><div class="text-3xl font-bold text-amber-900">{{ forms|length }}</div><p>учебных форм у слова</p></div>
 </div>
 </section>
+
+{% if user %}
+<section class="notebook bg-white border-2 border-amber-800 rounded shadow-xl p-6 mt-5">
+<h2 class="text-2xl font-bold text-amber-900">Спринт на 60 секунд</h2>
+{% if training %}
+<p class="mt-2 text-stone-700">Нажимайте «Старт», смотрите слово и честно отвечайте, знаете ли его. Ответы сразу обновляют ваш прогресс в базе.</p>
+<div id="sprint-intro" class="mt-4">
+<button id="sprint-start" type="button" class="bg-amber-800 hover:bg-amber-700 text-white font-bold px-5 py-2.5 rounded">Старт на 60 секунд</button>
+<span class="ml-2 text-stone-600">Слов в забеге: {{ training|length }}</span>
+</div>
+<div id="sprint-game" class="mt-4" style="display:none">
+<div class="flex justify-between font-bold text-amber-900"><span>Осталось: <span id="sprint-timer">60</span> сек</span><span>Знаю: <span id="sprint-score">0</span></span><span>Пройдено: <span id="sprint-done">0</span></span></div>
+<div class="h-4 bg-amber-100 border border-amber-800 rounded-full mt-2 overflow-hidden"><div id="sprint-bar" class="h-4 bg-amber-700" style="width:0%"></div></div>
+<div id="sprint-word" class="text-5xl font-bold text-center text-amber-950 py-8">...</div>
+<div class="flex justify-center gap-3">
+<button id="sprint-know" type="button" class="bg-emerald-800 text-white font-bold px-5 py-2.5 rounded">Знаю слово</button>
+<button id="sprint-repeat" type="button" class="bg-stone-700 text-white font-bold px-5 py-2.5 rounded">Повторить позже</button>
+</div>
+</div>
+<div id="sprint-result" class="mt-4 text-xl font-bold text-amber-900" style="display:none"></div>
+{% else %}
+<p class="mt-2 font-bold text-emerald-800">Все слова уже отмечены как выученные. Забег закончился победой.</p>
+{% endif %}
+</section>
+{% endif %}
 </main>
 
+<script>
+window.trainingData = {{ training_data|tojson }};
+</script>
 <script src="{{ url_for('static', filename='script.js') }}"></script>
 </body>
 </html>
@@ -506,6 +539,87 @@ document.querySelectorAll(".delete-form").forEach(function (form) {
     }
   });
 });
+
+var startButton = document.getElementById("sprint-start");
+
+if (startButton && window.trainingData && window.trainingData.length) {
+  var intro = document.getElementById("sprint-intro");
+  var game = document.getElementById("sprint-game");
+  var resultBox = document.getElementById("sprint-result");
+  var wordBox = document.getElementById("sprint-word");
+  var timerBox = document.getElementById("sprint-timer");
+  var scoreBox = document.getElementById("sprint-score");
+  var doneBox = document.getElementById("sprint-done");
+  var bar = document.getElementById("sprint-bar");
+  var knowButton = document.getElementById("sprint-know");
+  var repeatButton = document.getElementById("sprint-repeat");
+  var words = window.trainingData;
+  var index = 0;
+  var score = 0;
+  var seconds = 60;
+  var timerId = null;
+
+  function showWord() {
+    if (index >= words.length) {
+      finishSprint();
+      return;
+    }
+    wordBox.textContent = words[index].komi;
+    doneBox.textContent = index;
+    bar.style.width = Math.round(index * 100 / words.length) + "%";
+  }
+
+  function finishSprint() {
+    if (timerId) {
+      clearInterval(timerId);
+      timerId = null;
+    }
+    game.style.display = "none";
+    intro.style.display = "block";
+    resultBox.style.display = "block";
+    resultBox.textContent = "Забег завершён: пройдено " + index + " из " + words.length + ", отмечено как «знаю»: " + score + ". Обновите страницу, чтобы увидеть новый прогресс.";
+  }
+
+  function answer(known) {
+    var word = words[index];
+    if (known) {
+      score = score + 1;
+      fetch("/learn/" + word.id, { method: "POST" });
+    } else {
+      fetch("/forget/" + word.id, { method: "POST" });
+    }
+    scoreBox.textContent = score;
+    index = index + 1;
+    showWord();
+  }
+
+  startButton.addEventListener("click", function () {
+    index = 0;
+    score = 0;
+    seconds = 60;
+    scoreBox.textContent = "0";
+    timerBox.textContent = "60";
+    resultBox.style.display = "none";
+    intro.style.display = "none";
+    game.style.display = "block";
+    showWord();
+    timerId = setInterval(function () {
+      seconds = seconds - 1;
+      timerBox.textContent = seconds;
+      if (seconds <= 0) {
+        finishSprint();
+      }
+    }, 1000);
+  });
+
+  knowButton.addEventListener("click", function () {
+    answer(true);
+  });
+
+  repeatButton.addEventListener("click", function () {
+    answer(false);
+  });
+}
 
 
 ======================================================================

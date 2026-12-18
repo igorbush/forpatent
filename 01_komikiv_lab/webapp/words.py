@@ -45,6 +45,10 @@ def index():
         random.shuffle(training)
         training = training[:8]
 
+    training_data = []
+    for word in training:
+        training_data.append({"id": word.id, "komi": word.komi, "russian": word.russian})
+
     forms = []
     if selected:
         for suffix in ["", "ö", "лы", "ысь", "öй"]:
@@ -56,6 +60,7 @@ def index():
         total_count=len(all_words),
         query=query,
         training=training,
+        training_data=training_data,
         selected=selected,
         forms=forms,
         user=user,

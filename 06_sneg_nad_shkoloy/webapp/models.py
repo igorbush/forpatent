@@ -27,5 +27,7 @@ class Hazard(db.Model):
     lat = db.Column(db.String(40), default="")
     lon = db.Column(db.String(40), default="")
     status = db.Column(db.String(40), nullable=False, default="Новая")
+    photo_filename = db.Column(db.String(255), default="")
+    exif_text = db.Column(db.String(500), default="")
 
     reporter = db.relationship("User", foreign_keys=[reporter_id])

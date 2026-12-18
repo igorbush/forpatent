@@ -40,6 +40,23 @@
 {{ result.city }}: {{ result.advice }}
 <span class="block text-sm font-normal mt-1">{{ result.temp }}°C · ветер {{ result.wind }} м/с · группа: {{ result.age_group }} · {% if result.saved %}сохранено в историю{% else %}без сохранения — нет входа{% endif %}{% if result.from_internet %} · погода Open-Meteo{% endif %}</span>
 </div>
+{% if result.hourly %}
+<div class="mt-5 bg-slate-950/25 border border-white/40 rounded-2xl p-4">
+<p class="font-bold text-sm">Ближайшие 24 часа по часам</p>
+<div class="overflow-x-auto mt-3">
+<div class="flex items-end gap-1 h-44 min-w-[560px]">
+{% for item in result.hourly %}
+<div class="flex-1 flex flex-col justify-end items-center gap-1" title="{{ item.label }} — ощущается {{ item.feels }}°C, вывод: {{ item.advice }}">
+<span class="text-[10px] font-bold">{{ item.feels }}°</span>
+<div class="w-full rounded-t {% if item.advice == 'Остаться дома' %}bg-red-500{% elif item.advice.startswith('Очень') %}bg-amber-400{% else %}bg-white/85{% endif %}" style="height: {{ item.height }}%; min-height: 10px;"></div>
+<span class="text-[10px] text-white/80">{{ item.label }}</span>
+</div>
+{% endfor %}
+</div>
+</div>
+{% if result.coldest %}<p class="text-sm mt-2">Самое холодное время: <strong>{{ result.coldest.label }}</strong> — ощущается как {{ result.coldest.feels }}°C (вывод: {{ result.coldest.advice }}).</p>{% endif %}
+</div>
+{% endif %}
 {% endif %}
 </div>
 

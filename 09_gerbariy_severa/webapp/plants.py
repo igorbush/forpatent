@@ -1,6 +1,7 @@
 import random
 
 from flask import Blueprint, redirect, render_template, request, session, url_for
+from PIL import Image
 from .auth import current_user, require_login
 from .extensions import db
 from .models import Favorite, Plant
@@ -17,8 +18,7 @@ def favorite_ids(user):
     return ids
 
 
-@main_bp.route("/")
-def index():
+def render_index(photo_result=None, error=""):
     user = current_user()
     color = request.args.get("color", "").strip()
     season = request.args.get("season", "").strip()
@@ -68,9 +68,82 @@ def index():
         places=places,
         steps=steps,
         random_plant=random_plant,
+        photo_result=photo_result,
+        error=error,
         user=user,
         favorite_ids=favorite_ids(user),
     )
+
+
+@main_bp.route("/")
+def index():
+    return render_index()
+
+
+def classify_color(red, green, blue):
+    highest = max(red, green, blue)
+    lowest = min(red, green, blue)
+    average = (red + green + blue) / 3
+    if highest - lowest < 30:
+        if average > 175:
+            return "белый"
+        return "серый"
+    if green == highest and green >= red and green >= blue:
+        return "зелёный"
+    if red == highest and red > blue:
+        return "розовый"
+    if average > 175:
+        return "белый"
+    return "серый"
+
+
+def analyze_photo(upload):
+    image = Image.open(upload.stream).convert("RGB")
+    image.thumbnail((120, 120))
+    quantized = image.quantize(colors=5, method=Image.Quantize.MEDIANCUT)
+    palette = quantized.getpalette()
+    counts = sorted(quantized.getcolors() or [], reverse=True)
+    total = 0
+    for count, index in counts:
+        total = total + count
+
+    swatches = []
+    for count, index in counts[:4]:
+        red = palette[index * 3]
+        green = palette[index * 3 + 1]
+        blue = palette[index * 3 + 2]
+        percent = round(count * 100 / total) if total else 0
+        swatches.append(
+            {
+                "rgb": "rgb(" + str(red) + ", " + str(green) + ", " + str(blue) + ")",
+                "percent": percent,
+            }
+        )
+
+    if not counts:
+        return None
+    first_index = counts[0][1]
+    detected = classify_color(
+        palette[first_index * 3],
+        palette[first_index * 3 + 1],
+        palette[first_index * 3 + 2],
+    )
+    candidates = Plant.query.filter_by(color=detected).order_by(Plant.name).all()
+    return {"swatches": swatches, "detected": detected, "candidates": candidates}
+
+
+@main_bp.route("/identify-photo", methods=["POST"])
+def identify_photo():
+    upload = request.files.get("photo")
+    if upload is None or not upload.filename:
+        return render_index(error="Выберите фотографию растения.")
+    try:
+        result = analyze_photo(upload)
+    except Exception:
+        return render_index(error="Не удалось прочитать фотографию. Попробуйте другой файл.")
+    if result is None:
+        return render_index(error="Не удалось определить цвета на фотографии.")
+    return render_index(photo_result=result)
 
 
 @main_bp.route("/plant/<int:plant_id>")

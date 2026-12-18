@@ -1,8 +1,20 @@
+from sqlalchemy import inspect, text
 from .extensions import db
 from .models import Hazard, User
 
 
+def ensure_photo_columns():
+    columns = [col["name"] for col in inspect(db.engine).get_columns("hazards")]
+    if "photo_filename" not in columns:
+        db.session.execute(text("ALTER TABLE hazards ADD COLUMN photo_filename VARCHAR(255) DEFAULT ''"))
+        db.session.commit()
+    if "exif_text" not in columns:
+        db.session.execute(text("ALTER TABLE hazards ADD COLUMN exif_text VARCHAR(500) DEFAULT ''"))
+        db.session.commit()
+
+
 def seed_data():
+    ensure_photo_columns()
     demo = User.query.filter_by(username="demo").first()
     if demo is None:
         demo = User(username="demo")

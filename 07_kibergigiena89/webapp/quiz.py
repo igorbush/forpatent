@@ -1,3 +1,6 @@
+import hashlib
+import urllib.request
+
 from flask import Blueprint, redirect, render_template, request, url_for
 from .auth import current_user, require_login
 from .extensions import db
@@ -25,6 +28,21 @@ def password_score(password):
             score = score + 1
             break
     return score
+
+
+def leak_count(password):
+    digest = hashlib.sha1(password.encode("utf-8")).hexdigest().upper()
+    prefix = digest[:5]
+    suffix = digest[5:]
+    url = "https://api.pwnedpasswords.com/range/" + prefix
+    req = urllib.request.Request(url, headers={"User-Agent": "CyberHygiene89/1.0"})
+    with urllib.request.urlopen(req, timeout=5) as response:
+        body = response.read().decode("utf-8")
+    for line in body.splitlines():
+        parts = line.split(":")
+        if parts[0].strip().upper() == suffix:
+            return int(parts[1])
+    return 0
 
 
 def load_attempts(user):
@@ -61,7 +79,11 @@ def check_password():
         text = "Хороший пароль"
     questions = Question.query.order_by(Question.id).all()
     attempts, best = load_attempts(user)
-    result = {"score": score, "text": text}
+    try:
+        leaks = leak_count(password) if password else None
+    except Exception:
+        leaks = None
+    result = {"score": score, "text": text, "leaks": leaks}
     return render_template(
         "index.html", questions=questions, attempts=attempts, result=result, user=user, best=best
     )

@@ -2,6 +2,7 @@ var password = document.getElementById("password-input");
 var bar = document.getElementById("password-bar");
 var live = document.getElementById("password-live");
 var level = document.getElementById("password-level");
+var estimateBox = document.getElementById("brute-estimate");
 
 if (password && bar && live) {
   function updatePassword() {
@@ -33,6 +34,47 @@ if (password && bar && live) {
         level.textContent = "средний";
       } else {
         level.textContent = "хороший";
+      }
+    }
+    if (estimateBox) {
+      if (value.length === 0) {
+        estimateBox.textContent = "—";
+      } else {
+        var charset = 0;
+        if (/[a-z]/.test(value)) {
+          charset = charset + 26;
+        }
+        if (/[A-Z]/.test(value)) {
+          charset = charset + 26;
+        }
+        if (/[а-яё]/.test(value)) {
+          charset = charset + 33;
+        }
+        if (/[А-ЯЁ]/.test(value)) {
+          charset = charset + 33;
+        }
+        if (/\d/.test(value)) {
+          charset = charset + 10;
+        }
+        if (/[^A-Za-zА-Яа-яЁё0-9]/.test(value)) {
+          charset = charset + 33;
+        }
+        var seconds = Math.pow(charset, value.length) / 10000000000;
+        var text = "";
+        if (seconds < 1) {
+          text = "меньше секунды";
+        } else if (seconds < 60) {
+          text = Math.round(seconds) + " сек";
+        } else if (seconds < 3600) {
+          text = Math.round(seconds / 60) + " мин";
+        } else if (seconds < 86400) {
+          text = Math.round(seconds / 3600) + " ч";
+        } else if (seconds < 31536000) {
+          text = Math.round(seconds / 86400) + " дн";
+        } else {
+          text = (seconds / 31536000).toExponential(1) + " лет";
+        }
+        estimateBox.textContent = text;
       }
     }
   }

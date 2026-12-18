@@ -13,8 +13,12 @@ if (typeof L !== "undefined" && window.hazardsData && window.hazardsData.length)
   }).addTo(map);
 
   window.hazardsData.forEach(function (item) {
+    var popup = item.name + "<br>Риск: " + item.risk + "<br>Статус: " + item.status + "<br>Автор: " + item.reporter;
+    if (item.photo) {
+      popup = popup + '<br><img src="/static/uploads/' + item.photo + '" width="150" alt="Фото опасного места">';
+    }
     L.marker([item.lat, item.lon])
       .addTo(map)
-      .bindPopup(item.name + "<br>Риск: " + item.risk + "<br>Статус: " + item.status);
+      .bindPopup(popup);
   });
 }

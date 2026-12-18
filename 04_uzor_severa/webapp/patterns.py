@@ -1,6 +1,8 @@
+from io import BytesIO
 from xml.sax.saxutils import escape as xml_escape
 
 from flask import Blueprint, Response, redirect, render_template, request, session, url_for
+from PIL import Image, ImageDraw, ImageFont
 from .auth import current_user, require_login
 from .extensions import db
 from .models import Pattern, Symbol
@@ -96,6 +98,50 @@ def pattern_svg():
     parts.append("</svg>")
     svg = "\n".join(parts)
     return Response(svg, mimetype="image/svg+xml", headers={"Content-Disposition": "attachment; filename=pattern.svg"})
+
+
+@main_bp.route("/pattern.png")
+def pattern_png():
+    symbol_id = request.args.get("symbol_id", type=int)
+    symbol = db.session.get(Symbol, symbol_id) if symbol_id else None
+    if symbol is None:
+        return redirect(url_for("main.index"))
+    try:
+        rows = int(request.args.get("rows", "5"))
+    except ValueError:
+        rows = 5
+    if rows < 3:
+        rows = 3
+    if rows > 9:
+        rows = 9
+
+    text = make_pattern(symbol.picture, second_picture_for(symbol), rows)
+    lines = text.split("\n")
+    width = 1000
+    height = 190 + len(lines) * 56
+    image = Image.new("RGB", (width, height), (255, 247, 232))
+    draw = ImageDraw.Draw(image)
+    colors = [(194, 65, 12), (250, 204, 21), (63, 98, 18)]
+    x = 0
+    while x < width:
+        for color in colors:
+            draw.rectangle([x, 0, x + 24, 26], fill=color)
+            draw.rectangle([x, height - 26, x + 24, height], fill=color)
+            x = x + 24
+    try:
+        font = ImageFont.load_default(size=30)
+    except TypeError:
+        font = ImageFont.load_default()
+    y = 70
+    for line in lines:
+        line_width = draw.textlength(line, font=font)
+        draw.text(((width - line_width) / 2, y), line, fill=(124, 45, 18), font=font)
+        y = y + 56
+
+    output = BytesIO()
+    image.save(output, format="PNG")
+    output.seek(0)
+    return Response(output.getvalue(), mimetype="image/png", headers={"Content-Disposition": "attachment; filename=pattern.png"})
 
 
 @main_bp.route("/save", methods=["POST"])

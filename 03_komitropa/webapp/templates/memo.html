@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Памятка маршрута — КомиТропа</title>
+<script src="{{ url_for('static', filename='vendor/tailwind.js') }}"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="bg-stone-100 min-h-screen text-stone-900">
+<main class="max-w-3xl mx-auto bg-white shadow-xl my-6 p-8 border-t-8 border-green-800">
+<div class="flex flex-wrap justify-between gap-3 print:hidden">
+<a href="/?start={{ start|urlencode }}&finish={{ finish|urlencode }}&season={{ season }}" class="underline font-bold text-green-900">← Назад к маршруту</a>
+<button onclick="window.print()" class="bg-green-800 text-white font-bold px-4 py-2 rounded">Печать / сохранить PDF</button>
+</div>
+
+<h1 class="text-3xl font-black mt-4">Памятка маршрута</h1>
+<p class="text-stone-600">КомиТропа · сезон: {% if season == "winter" %}зима{% else %}лето{% endif %} · учебные расстояния</p>
+
+{% if path %}
+<div class="border-2 border-stone-900 rounded p-4 mt-5">
+<p class="text-sm uppercase tracking-widest font-bold text-stone-500">Маршрут</p>
+<p class="text-2xl font-black mt-1">{{ path|join(" → ") }}</p>
+<p class="mt-2">Длина: <strong>{{ total_km }} км</strong> · Время в пути: <strong>{{ hours }} ч</strong></p>
+{% if weather %}
+<p class="mt-1">Погода в пункте назначения сейчас: <strong>{{ weather[0] }}°C, ветер {{ weather[1] }} м/с</strong> (Open-Meteo)</p>
+{% endif %}
+</div>
+
+{% if dangers %}
+<h2 class="text-xl font-black mt-6">Осторожно на пути</h2>
+<ul class="list-disc pl-6 mt-2 space-y-1">
+{% for danger in dangers %}<li>{{ danger }}</li>{% endfor %}
+</ul>
+{% endif %}
+
+<h2 class="text-xl font-black mt-6">Чек-лист перед выходом</h2>
+<ul class="mt-2 space-y-2">
+{% for item in checklist %}
+<li class="flex gap-2"><span class="inline-block w-5 h-5 border-2 border-stone-800 rounded-sm shrink-0 mt-0.5"></span><span>{{ item }}</span></li>
+{% endfor %}
+</ul>
+
+<div class="border border-dashed border-stone-600 rounded p-4 mt-6 text-sm">
+<strong>Если что-то пошло не так:</strong> остановитесь в ближайшем населённом пункте, зарядите телефон и сообщите о своём местоположении по номеру 112.
+</div>
+{% else %}
+<p class="mt-5 font-bold text-red-700">Маршрут не найден. Вернитесь на карту и выберите другие пункты.</p>
+{% endif %}
+</main>
+</body>
+</html>

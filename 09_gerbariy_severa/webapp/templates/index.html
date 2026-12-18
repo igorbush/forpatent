@@ -69,6 +69,30 @@
 <p class="mt-3">Подходит листов: <span id="count-live" class="bg-emerald-900 text-white px-2 py-0.5 rounded font-bold">{{ plants|length }}</span></p>
 </section>
 
+{% if error %}<div class="bg-red-100 border-2 border-red-700 text-red-800 rounded p-4 font-bold">{{ error }}</div>{% endif %}
+
+<section class="herbarium-sheet rounded shadow-xl p-5">
+<h2 class="text-2xl font-bold text-emerald-950">Определи по фотографии</h2>
+<p class="text-stone-600 mt-1">Загрузите фото растения с телефона. Программа посчитает главные цвета на снимке без нейросетей и подберёт похожие виды из нашей базы.</p>
+<form method="post" action="/identify-photo" enctype="multipart/form-data" class="flex flex-wrap gap-3 items-end mt-4">
+<label class="block font-bold text-sm flex-1 min-w-64">Фотография растения<input type="file" name="photo" accept="image/*" capture="environment" class="field mt-1" required></label>
+<button class="bg-emerald-900 text-white font-bold px-5 py-2 rounded">Определить по фото</button>
+</form>
+{% if photo_result %}
+<div class="mt-4">
+<div class="flex flex-wrap gap-3">
+{% for swatch in photo_result.swatches %}
+<div class="text-center"><div class="w-16 h-16 rounded-full border-2 border-stone-700 shadow" style="background: {{ swatch.rgb }};"></div><span class="text-xs font-bold">{{ swatch.percent }}%</span></div>
+{% endfor %}
+</div>
+<p class="mt-3">Главный цвет похож на <strong>«{{ photo_result.detected }}»</strong>. В гербарии по этому цвету нашлось: {{ photo_result.candidates|length }}.</p>
+<div class="flex flex-wrap gap-2 mt-2">
+{% for plant in photo_result.candidates %}<a class="bg-emerald-900 text-white px-3 py-1.5 rounded-full font-bold" href="/plant/{{ plant.id }}">{{ plant.name }}</a>{% endfor %}
+</div>
+</div>
+{% endif %}
+</section>
+
 <section class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
 {% for plant in plants %}
 <article class="plant-card herbarium-sheet rounded shadow hover:shadow-xl hover:-translate-y-1 transition p-5 relative" data-color="{{ plant.color }}" data-season="{{ plant.season }}" data-place="{{ plant.place }}">

@@ -1,6 +1,7 @@
 import json
 import time
 import urllib.request
+from datetime import datetime
 
 from flask import Blueprint, redirect, render_template, request, url_for
 from .auth import current_user, require_login
@@ -23,6 +24,7 @@ CITIES = [
 ]
 
 WEATHER_CACHE = {}
+HOURLY_CACHE = {}
 
 
 def fetch_weather(city_name, lat, lon):
@@ -38,6 +40,51 @@ def fetch_weather(city_name, lat, lon):
     wind = round(data["current"]["wind_speed_10m"])
     WEATHER_CACHE[city_name] = (now, temp, wind)
     return temp, wind
+
+
+def fetch_hourly(city_name, lat, lon, age_group):
+    key = city_name + "|" + age_group
+    now = time.time()
+    cached = HOURLY_CACHE.get(key)
+    if cached and now - cached[0] < 600:
+        return cached[1]
+    url = "https://api.open-meteo.com/v1/forecast?latitude=" + str(lat) + "&longitude=" + str(lon) + "&hourly=temperature_2m,wind_speed_10m&wind_speed_unit=ms&forecast_days=2&timezone=auto"
+    req = urllib.request.Request(url, headers={"User-Agent": "MorozShkola/1.0"})
+    with urllib.request.urlopen(req, timeout=10) as response:
+        data = json.loads(response.read().decode("utf-8"))
+
+    times = data["hourly"]["time"]
+    temps = data["hourly"]["temperature_2m"]
+    winds = data["hourly"]["wind_speed_10m"]
+    start_label = datetime.now().strftime("%Y-%m-%dT%H:00")
+    start_index = 0
+    for i in range(len(times)):
+        if times[i] >= start_label:
+            start_index = i
+            break
+
+    hourly = []
+    for i in range(start_index, min(start_index + 24, len(times))):
+        temp = round(temps[i])
+        wind = round(winds[i])
+        feels = round(temp - wind * 0.3)
+        height = round((feels + 45) * 100 / 55)
+        if height < 8:
+            height = 8
+        if height > 100:
+            height = 100
+        hourly.append(
+            {
+                "label": times[i][11:16],
+                "temp": temp,
+                "wind": wind,
+                "feels": feels,
+                "advice": make_advice(feels, age_group),
+                "height": height,
+            }
+        )
+    HOURLY_CACHE[key] = (now, hourly)
+    return hourly
 
 
 def make_advice(feels, age_group):
@@ -160,6 +207,17 @@ def by_city():
         return render_page(user, error="Не удалось получить погоду: нет интернета или сервис недоступен. Введите температуру вручную ниже.")
     result = build_result(user, selected[0], temp, wind, age_group)
     result["from_internet"] = True
+    try:
+        hourly = fetch_hourly(selected[0], selected[1], selected[2], age_group)
+    except Exception:
+        hourly = []
+    result["hourly"] = hourly
+    if hourly:
+        coldest = hourly[0]
+        for item in hourly:
+            if item["feels"] < coldest["feels"]:
+                coldest = item
+        result["coldest"] = coldest
     return render_page(user, result=result)
 
 

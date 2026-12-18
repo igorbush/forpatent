@@ -182,6 +182,54 @@ def route_file():
     return Response(gpx, mimetype="application/gpx+xml", headers={"Content-Disposition": "attachment; filename=route.gpx"})
 
 
+@main_bp.route("/memo")
+def memo():
+    start = request.args.get("start", "").strip()
+    finish = request.args.get("finish", "").strip()
+    season = request.args.get("season", "summer")
+    if season not in ["summer", "winter"]:
+        season = "summer"
+    path, hours, total_km, dangers = find_dijkstra(build_edges(season), start, finish)
+    weather = None
+    finish_place = Place.query.filter_by(name=finish).first()
+    if path and finish_place:
+        try:
+            weather = fetch_weather(finish_place.lat, finish_place.lon)
+        except Exception:
+            weather = None
+
+    checklist = []
+    if season == "winter":
+        checklist.append("Тёплая одежда, шапка и запасные носки")
+        checklist.append("Термос с горячим питьём")
+        checklist.append("Пауэрбанк: телефоны на морозе разряжаются быстрее")
+    else:
+        checklist.append("Запас воды и головной убор")
+        checklist.append("Защита от клещей и насекомых")
+        checklist.append("Солнцезащитные средства")
+    if hours >= 3:
+        checklist.append("Перекус на весь путь")
+    if weather and weather[0] <= -20:
+        checklist.append("Сильный мороз: проверяйте открытые участки кожи каждые 15 минут")
+    if weather and weather[1] >= 10:
+        checklist.append("Сильный ветер: закройте шею и лицо")
+    checklist.append("Загруженный GPX-трек или карта маршрута")
+    checklist.append("Сообщите дома начало и конец маршрута")
+
+    return render_template(
+        "memo.html",
+        start=start,
+        finish=finish,
+        season=season,
+        path=path,
+        hours=hours,
+        total_km=total_km,
+        dangers=dangers,
+        weather=weather,
+        checklist=checklist,
+    )
+
+
 @main_bp.route("/add-place", methods=["POST"])
 def add_place():
     denied = require_login()

@@ -85,6 +85,8 @@
 <span class="text-stone-500">{{ point.lat }}, {{ point.lon }}</span>
 </div>
 <p class="text-sm text-stone-500 mt-1">Добавил: {{ point.reporter.username if point.reporter else "—" }}</p>
+{% if point.photo_filename %}<img src="{{ url_for('static', filename='uploads/' + point.photo_filename) }}" alt="Фото мусорной точки" class="w-full max-h-56 object-cover rounded-lg border border-emerald-200 mt-2">{% endif %}
+{% if point.exif_text %}<p class="text-xs text-stone-500 mt-1">{{ point.exif_text }}</p>{% endif %}
 {% if user %}
 <div class="flex flex-wrap gap-2 mt-3 items-center">
 <form method="post" action="/status/{{ point.id }}" class="flex gap-1">
@@ -106,8 +108,10 @@
 {% if user %}
 <section class="bg-white border-2 border-emerald-700 rounded-3xl shadow-xl p-5">
 <h2 class="text-xl font-black mb-3">🌿 Сообщить о новой точке</h2>
-<form method="post" action="/add" class="grid md:grid-cols-4 gap-3">
+<form method="post" action="/add" enctype="multipart/form-data" class="grid md:grid-cols-4 gap-3">
 <input name="name" class="field" placeholder="Название точки" required>
+<label class="block text-sm font-bold md:col-span-3">Фото с телефона<input type="file" name="photo" accept="image/*" capture="environment" class="field mt-1"></label>
+<p class="text-xs md:col-span-4">Если в фото есть GPS, координаты подставятся автоматически. Без GPS их можно ввести вручную ниже.</p>
 <input name="district" class="field" placeholder="Район" required>
 <input name="kind" class="field" placeholder="Тип мусора">
 <input name="volume" type="number" min="1" value="1" class="field">

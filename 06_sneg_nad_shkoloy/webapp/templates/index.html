@@ -71,6 +71,8 @@
 <span class="px-2 py-0.5 rounded border-2 border-stone-900 text-sm font-bold {% if item.status == 'Новая' %}bg-red-200{% elif item.status == 'В работе' %}bg-yellow-200{% else %}bg-emerald-200{% endif %}">{{ item.status }}</span>
 </div>
 <p class="text-sm text-stone-600 mt-1">Размер: {{ item.size }} · Людей в день: {{ item.people }} · Координаты: {{ item.lat }}, {{ item.lon }} · Добавил: {{ item.reporter.username if item.reporter else "—" }}</p>
+{% if item.photo_filename %}<img src="{{ url_for('static', filename='uploads/' + item.photo_filename) }}" alt="Фото опасного места" class="w-full max-h-56 object-cover rounded-lg border border-stone-300 mt-2">{% endif %}
+{% if item.exif_text %}<p class="text-xs text-stone-500 mt-1">{{ item.exif_text }}</p>{% endif %}
 {% if user %}
 <div class="flex flex-wrap gap-2 mt-3 items-center">
 <form method="post" action="/status/{{ item.id }}" class="flex gap-1">
@@ -98,8 +100,10 @@
 {% if user %}
 <div class="bg-yellow-200 border-2 border-stone-900 rounded-xl shadow p-4">
 <h2 class="font-black mb-3">Сообщить об опасности</h2>
-<form method="post" action="/add" class="space-y-2">
+<form method="post" action="/add" enctype="multipart/form-data" class="space-y-2">
 <input name="name" class="field" placeholder="Название точки" required>
+<label class="block text-sm font-bold">Фото с телефона<input type="file" name="photo" accept="image/*" capture="environment" class="field mt-1"></label>
+<p class="text-xs">Если в фото есть GPS, координаты подставятся автоматически. Без GPS можно ввести их вручную ниже.</p>
 <div class="grid grid-cols-2 gap-2">
 <input id="size-input" name="size" type="number" min="1" max="10" value="3" class="field">
 <input id="people-input" name="people" type="number" min="1" value="50" class="field">

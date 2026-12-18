@@ -1,9 +1,62 @@
+import uuid
+from pathlib import Path
+
 from flask import Blueprint, Response, redirect, render_template, request, url_for
+from PIL import Image, ImageOps
+from werkzeug.utils import secure_filename
 from .auth import current_user, require_login
 from .extensions import db
 from .models import Hazard
 
 main_bp = Blueprint("main", __name__)
+
+
+def gps_decimal(values, ref):
+    try:
+        result = float(values[0]) + float(values[1]) / 60 + float(values[2]) / 3600
+    except Exception:
+        return None
+    if ref in ["S", "W"]:
+        result = -result
+    return round(result, 6)
+
+
+def save_photo(upload):
+    safe_name = secure_filename(upload.filename) or "photo.jpg"
+    stored_name = uuid.uuid4().hex + "_" + safe_name
+    folder = Path(__file__).resolve().parent / "static" / "uploads"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / stored_name
+    upload.save(path)
+
+    lat_text = ""
+    lon_text = ""
+    parts = []
+    try:
+        with Image.open(path) as image:
+            exif = image.getexif()
+            gps = exif.get_ifd(0x8825) if exif else {}
+            if gps and 1 in gps and 3 in gps:
+                lat_value = gps_decimal(gps[2], gps.get(1, ""))
+                lon_value = gps_decimal(gps[4], gps.get(3, ""))
+                if lat_value is not None and lon_value is not None:
+                    lat_text = str(lat_value)
+                    lon_text = str(lon_value)
+                    parts.append("GPS из фото: " + lat_text + ", " + lon_text)
+            camera = str(exif.get(0x0110, "")).strip() if exif else ""
+            if camera:
+                parts.append("Камера: " + camera)
+            when = str(exif.get(0x0132, "")).strip() if exif else ""
+            if when:
+                parts.append("Дата съёмки: " + when)
+            parts.append("Кадр: " + str(image.width) + "x" + str(image.height))
+            fixed = ImageOps.exif_transpose(image)
+            fixed.thumbnail((1000, 1000))
+            fixed.save(path)
+    except Exception:
+        parts.append("Фото сохранено, метаданные прочитать не удалось")
+
+    return stored_name, lat_text, lon_text, " · ".join(parts)
 
 
 def risk_score(hazard):
@@ -53,6 +106,7 @@ def index():
                 "risk": hazard.risk,
                 "status": hazard.status,
                 "reporter": reporter_name,
+                "photo": hazard.photo_filename or "",
             }
         )
 
@@ -117,9 +171,28 @@ def add_hazard():
                 coords_ok = False
         except ValueError:
             coords_ok = False
+    photo_filename = ""
+    exif_text = ""
+    upload = request.files.get("photo")
+    if upload and upload.filename:
+        photo_filename, photo_lat, photo_lon, exif_text = save_photo(upload)
+        if not lat and photo_lat:
+            lat = photo_lat
+        if not lon and photo_lon:
+            lon = photo_lon
+
     if name and size > 0 and people > 0 and coords_ok:
         db.session.add(
-            Hazard(reporter_id=user.id, name=name, size=size, people=people, lat=lat, lon=lon)
+            Hazard(
+                reporter_id=user.id,
+                name=name,
+                size=size,
+                people=people,
+                lat=lat,
+                lon=lon,
+                photo_filename=photo_filename,
+                exif_text=exif_text,
+            )
         )
         db.session.commit()
     return redirect(url_for("main.index"))
@@ -146,6 +219,9 @@ def delete_hazard(hazard_id):
         return denied
     hazard = db.session.get(Hazard, hazard_id)
     if hazard:
+        if hazard.photo_filename:
+            folder = Path(__file__).resolve().parent / "static" / "uploads"
+            (folder / hazard.photo_filename).unlink(missing_ok=True)
         db.session.delete(hazard)
         db.session.commit()
     return redirect(url_for("main.index"))

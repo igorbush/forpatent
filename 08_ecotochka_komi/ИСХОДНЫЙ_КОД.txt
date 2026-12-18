@@ -158,6 +158,8 @@ class Point(db.Model):
     lat = db.Column(db.String(40), default="")
     lon = db.Column(db.String(40), default="")
     status = db.Column(db.String(40), nullable=False, default="Новая")
+    photo_filename = db.Column(db.String(255), default="")
+    exif_text = db.Column(db.String(500), default="")
 
     reporter = db.relationship("User", foreign_keys=[reporter_id])
 
@@ -165,12 +167,65 @@ class Point(db.Model):
 ======================================================================
 ФАЙЛ: webapp\points.py
 ======================================================================
+import uuid
+from pathlib import Path
+
 from flask import Blueprint, Response, redirect, render_template, request, url_for
+from PIL import Image, ImageOps
+from werkzeug.utils import secure_filename
 from .auth import current_user, require_login
 from .extensions import db
 from .models import Point
 
 main_bp = Blueprint("main", __name__)
+
+
+def gps_decimal(values, ref):
+    try:
+        result = float(values[0]) + float(values[1]) / 60 + float(values[2]) / 3600
+    except Exception:
+        return None
+    if ref in ["S", "W"]:
+        result = -result
+    return round(result, 6)
+
+
+def save_photo(upload):
+    safe_name = secure_filename(upload.filename) or "photo.jpg"
+    stored_name = uuid.uuid4().hex + "_" + safe_name
+    folder = Path(__file__).resolve().parent / "static" / "uploads"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / stored_name
+    upload.save(path)
+
+    lat_text = ""
+    lon_text = ""
+    parts = []
+    try:
+        with Image.open(path) as image:
+            exif = image.getexif()
+            gps = exif.get_ifd(0x8825) if exif else {}
+            if gps and 1 in gps and 3 in gps:
+                lat_value = gps_decimal(gps[2], gps.get(1, ""))
+                lon_value = gps_decimal(gps[4], gps.get(3, ""))
+                if lat_value is not None and lon_value is not None:
+                    lat_text = str(lat_value)
+                    lon_text = str(lon_value)
+                    parts.append("GPS из фото: " + lat_text + ", " + lon_text)
+            camera = str(exif.get(0x0110, "")).strip() if exif else ""
+            if camera:
+                parts.append("Камера: " + camera)
+            when = str(exif.get(0x0132, "")).strip() if exif else ""
+            if when:
+                parts.append("Дата съёмки: " + when)
+            parts.append("Кадр: " + str(image.width) + "x" + str(image.height))
+            fixed = ImageOps.exif_transpose(image)
+            fixed.thumbnail((1000, 1000))
+            fixed.save(path)
+    except Exception:
+        parts.append("Фото сохранено, метаданные прочитать не удалось")
+
+    return stored_name, lat_text, lon_text, " · ".join(parts)
 
 
 @main_bp.route("/")
@@ -258,6 +313,16 @@ def add_point():
         volume = int(request.form.get("volume", "1"))
     except ValueError:
         volume = 1
+    photo_filename = ""
+    exif_text = ""
+    upload = request.files.get("photo")
+    if upload and upload.filename:
+        photo_filename, photo_lat, photo_lon, exif_text = save_photo(upload)
+        if not lat and photo_lat:
+            lat = photo_lat
+        if not lon and photo_lon:
+            lon = photo_lon
+
     if name and district and volume > 0:
         db.session.add(
             Point(
@@ -268,6 +333,8 @@ def add_point():
                 volume=volume,
                 lat=lat,
                 lon=lon,
+                photo_filename=photo_filename,
+                exif_text=exif_text,
             )
         )
         db.session.commit()
@@ -295,6 +362,9 @@ def delete_point(point_id):
         return denied
     point = db.session.get(Point, point_id)
     if point:
+        if point.photo_filename:
+            folder = Path(__file__).resolve().parent / "static" / "uploads"
+            (folder / point.photo_filename).unlink(missing_ok=True)
         db.session.delete(point)
         db.session.commit()
     return redirect(url_for("main.index"))
@@ -303,11 +373,23 @@ def delete_point(point_id):
 ======================================================================
 ФАЙЛ: webapp\seed.py
 ======================================================================
+from sqlalchemy import inspect, text
 from .extensions import db
 from .models import Point, User
 
 
+def ensure_photo_columns():
+    columns = [col["name"] for col in inspect(db.engine).get_columns("points")]
+    if "photo_filename" not in columns:
+        db.session.execute(text("ALTER TABLE points ADD COLUMN photo_filename VARCHAR(255) DEFAULT ''"))
+        db.session.commit()
+    if "exif_text" not in columns:
+        db.session.execute(text("ALTER TABLE points ADD COLUMN exif_text VARCHAR(500) DEFAULT ''"))
+        db.session.commit()
+
+
 def seed_data():
+    ensure_photo_columns()
     demo = User.query.filter_by(username="demo").first()
     if demo is None:
         demo = User(username="demo")
@@ -455,6 +537,8 @@ def seed_data():
 <span class="text-stone-500">{{ point.lat }}, {{ point.lon }}</span>
 </div>
 <p class="text-sm text-stone-500 mt-1">Добавил: {{ point.reporter.username if point.reporter else "—" }}</p>
+{% if point.photo_filename %}<img src="{{ url_for('static', filename='uploads/' + point.photo_filename) }}" alt="Фото мусорной точки" class="w-full max-h-56 object-cover rounded-lg border border-emerald-200 mt-2">{% endif %}
+{% if point.exif_text %}<p class="text-xs text-stone-500 mt-1">{{ point.exif_text }}</p>{% endif %}
 {% if user %}
 <div class="flex flex-wrap gap-2 mt-3 items-center">
 <form method="post" action="/status/{{ point.id }}" class="flex gap-1">
@@ -476,8 +560,10 @@ def seed_data():
 {% if user %}
 <section class="bg-white border-2 border-emerald-700 rounded-3xl shadow-xl p-5">
 <h2 class="text-xl font-black mb-3">🌿 Сообщить о новой точке</h2>
-<form method="post" action="/add" class="grid md:grid-cols-4 gap-3">
+<form method="post" action="/add" enctype="multipart/form-data" class="grid md:grid-cols-4 gap-3">
 <input name="name" class="field" placeholder="Название точки" required>
+<label class="block text-sm font-bold md:col-span-3">Фото с телефона<input type="file" name="photo" accept="image/*" capture="environment" class="field mt-1"></label>
+<p class="text-xs md:col-span-4">Если в фото есть GPS, координаты подставятся автоматически. Без GPS их можно ввести вручную ниже.</p>
 <input name="district" class="field" placeholder="Район" required>
 <input name="kind" class="field" placeholder="Тип мусора">
 <input name="volume" type="number" min="1" value="1" class="field">
@@ -558,4 +644,5 @@ pause
 ======================================================================
 Flask==3.1.3
 Flask-SQLAlchemy==3.1.1
+Pillow==11.3.0
 

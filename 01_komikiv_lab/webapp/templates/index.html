@@ -107,8 +107,36 @@
 <div class="bg-white border border-amber-800 rounded p-4 shadow"><div class="text-3xl font-bold text-amber-900">{{ forms|length }}</div><p>учебных форм у слова</p></div>
 </div>
 </section>
+
+{% if user %}
+<section class="notebook bg-white border-2 border-amber-800 rounded shadow-xl p-6 mt-5">
+<h2 class="text-2xl font-bold text-amber-900">Спринт на 60 секунд</h2>
+{% if training %}
+<p class="mt-2 text-stone-700">Нажимайте «Старт», смотрите слово и честно отвечайте, знаете ли его. Ответы сразу обновляют ваш прогресс в базе.</p>
+<div id="sprint-intro" class="mt-4">
+<button id="sprint-start" type="button" class="bg-amber-800 hover:bg-amber-700 text-white font-bold px-5 py-2.5 rounded">Старт на 60 секунд</button>
+<span class="ml-2 text-stone-600">Слов в забеге: {{ training|length }}</span>
+</div>
+<div id="sprint-game" class="mt-4" style="display:none">
+<div class="flex justify-between font-bold text-amber-900"><span>Осталось: <span id="sprint-timer">60</span> сек</span><span>Знаю: <span id="sprint-score">0</span></span><span>Пройдено: <span id="sprint-done">0</span></span></div>
+<div class="h-4 bg-amber-100 border border-amber-800 rounded-full mt-2 overflow-hidden"><div id="sprint-bar" class="h-4 bg-amber-700" style="width:0%"></div></div>
+<div id="sprint-word" class="text-5xl font-bold text-center text-amber-950 py-8">...</div>
+<div class="flex justify-center gap-3">
+<button id="sprint-know" type="button" class="bg-emerald-800 text-white font-bold px-5 py-2.5 rounded">Знаю слово</button>
+<button id="sprint-repeat" type="button" class="bg-stone-700 text-white font-bold px-5 py-2.5 rounded">Повторить позже</button>
+</div>
+</div>
+<div id="sprint-result" class="mt-4 text-xl font-bold text-amber-900" style="display:none"></div>
+{% else %}
+<p class="mt-2 font-bold text-emerald-800">Все слова уже отмечены как выученные. Забег закончился победой.</p>
+{% endif %}
+</section>
+{% endif %}
 </main>
 
+<script>
+window.trainingData = {{ training_data|tojson }};
+</script>
 <script src="{{ url_for('static', filename='script.js') }}"></script>
 </body>
 </html>
